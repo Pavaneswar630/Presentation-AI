@@ -2,14 +2,18 @@
 
 from pydantic_settings import BaseSettings
 from pydantic import Field
+from typing import Optional
 
 
 class PipelineSettings(BaseSettings):
-    """Pipeline performance and SLA parameters."""
+    """Pipeline performance targets and measurement parameters."""
     
     # Target frame rates and SLAs
     target_fps: float = Field(default=30.0, description="Target frame rate for video processing")
-    max_latency_sla_ms: float = Field(default=22.0, description="Target SLA max per-frame processing latency in ms")
+    max_latency_sla_ms: float = Field(
+        default=22.0,
+        description="Per-frame latency budget/target in ms; not a measured performance guarantee"
+    )
     
     # Queue and buffer configurations
     capture_queue_maxsize: int = Field(default=2, description="Bounded capture buffer size to prevent frame latency build-up")
@@ -20,6 +24,10 @@ class PipelineSettings(BaseSettings):
     smooth_landmarks: bool = Field(default=True, description="Apply 1-Euro jitter filter")
     min_detection_confidence: float = Field(default=0.5, description="Initial detection threshold")
     min_tracking_confidence: float = Field(default=0.5, description="Keypoint tracking threshold")
+    pose_model_asset_path: Optional[str] = Field(
+        default=None,
+        description="Optional local MediaPipe Tasks Pose Landmarker model asset"
+    )
     
     # Posture sensitivity thresholds
     shoulder_tilt_warning_degrees: float = Field(default=5.0, description="Threshold for uneven shoulder alert")

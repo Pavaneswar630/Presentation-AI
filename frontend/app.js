@@ -398,12 +398,14 @@
    */
   function handleLiveMetrics(msg) {
     const lat = msg.latency || {};
-    const totalMs = lat.total_frame_latency_ms || 0.0;
+    const totalMs = lat.total_latency_ms ?? lat.total_frame_latency_ms ?? 0.0;
     const slaMet = lat.sla_satisfied !== undefined ? lat.sla_satisfied : totalMs <= 22.0;
 
-    // Header SLA & FPS Updates
+    // Header latency-budget comparison & measured FPS updates
     el.headerLatencyVal.textContent = `${totalMs.toFixed(1)} ms`;
-    el.headerFpsVal.textContent = msg.pipeline_fps ? msg.pipeline_fps.toFixed(1) : '30.0';
+    el.headerFpsVal.textContent = typeof msg.pipeline_fps === 'number'
+      ? msg.pipeline_fps.toFixed(1)
+      : '0.0';
 
     if (slaMet) {
       el.headerSlaDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 sla-indicator-good';

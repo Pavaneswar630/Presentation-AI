@@ -4,11 +4,12 @@
 
 **Presentation AI** is an enterprise-grade, real-time coaching platform that evaluates speaking cadence, speech clarity, filler word frequency, and physical body language (posture, spinal alignment, gesture stability) during live presentations.
 
-### Key Performance Indicators & SLA Targets
-* **Frame Throughput:** Steady **30 FPS** processing over continuous video streams.
-* **Per-Frame Processing Latency:** **< 22ms** per frame end-to-end (Capture -> MediaPipe Pose Inference -> Geometric Posture Extraction -> WebSocket Broadcast).
+### Performance Targets & Measurements
+* **Frame Throughput Target:** **30 FPS**; actual FPS depends on the camera, client, and processing hardware and is measured from processed frames.
+* **Per-Frame Latency Budget:** **22 ms** default target; capture read time, queue wait, color conversion, MediaPipe processing, posture calculation, total latency, and dropped frames are measured separately.
+* **Hardware Benchmark:** Run `python scripts/benchmark_pose_webcam.py --camera-index 0 --duration-seconds 60 --width 640 --height 480` to collect real webcam results. With MediaPipe Tasks, provide a local [Pose Landmarker model](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task) through `--model-asset-path` or `PRES_AI_POSE_MODEL_ASSET_PATH`. Synthetic-frame tests are functional tests, not performance benchmarks.
 * **RAG Retrieval Quality:** Offline FAISS HNSW index ($M=16$) achieving **Hit Rate@3 >= 0.82** across 1,000 reference coaching transcripts.
-* **Concurrency & Stability:** Zero frame accumulation / pipeline lag via bounded ring-buffers and stale-frame drop mechanisms.
+* **Concurrency & Stability:** Bounded queue with stale-frame drops to limit backlog; observed drops are included in telemetry.
 
 ---
 
@@ -44,7 +45,7 @@ The system comprises four tightly decoupled subsystems:
 
 ### 3.1. Dual-Threaded Video & Pose Pipeline (`video_pipeline/`)
 
-To guarantee a steady 30 FPS under heavy computer vision workloads without blocking network I/O or dropping camera capture buffers, the video pipeline utilizes a **Producer-Consumer Multi-Threaded Architecture**.
+To decouple camera reads from pose inference, the video pipeline utilizes a **Producer-Consumer Multi-Threaded Architecture**. The bounded queue limits backlog but does not guarantee a fixed FPS or end-to-end latency.
 
 ```
                            DUAL-THREADED VIDEO PIPELINE
@@ -78,12 +79,12 @@ To guarantee a steady 30 FPS under heavy computer vision workloads without block
 #### Thread 1: `FrameCaptureWorker`
 * **Responsibility:** Ingests raw video frames from `cv2.VideoCapture` or decoded WebSocket buffers.
 * **Buffer Mechanism:** Bounded `queue.Queue(maxsize=2)` or atomic ring buffer. If the queue is saturated, the worker pops the stale frame and immediately inserts the newest frame, preventing latency build-up.
-* **Target Latency:** 2.5ms - 4.0ms per capture.
+* **Capture Measurement:** Duration of each camera read call is recorded as `capture_ms`; time waiting in the queue is reported separately.
 
 #### Thread 2: `PoseInferenceWorker`
 * **Responsibility:** Ingests the freshest RGB frame, transforms color spaces (`cv2.cvtColor(BGR2RGB)`), and feeds it into the MediaPipe Pose estimator.
 * **Model Parameters:**
-  * `model_complexity=1` (Balanced for real-time accuracy and <16ms inference on modern CPUs/GPUs).
+  * `model_complexity=1` (balanced model setting; actual runtime is hardware-dependent and measured per frame).
   * `smooth_landmarks=True` (Applies 1-Euro filtering internally to minimize jitter).
   * `min_detection_confidence=0.5`, `min_tracking_confidence=0.5`.
 * **Extracted Keypoints (MediaPipe 33-landmark schema):**
@@ -92,16 +93,8 @@ To guarantee a steady 30 FPS under heavy computer vision workloads without block
   * **Hands & Wrists:** Left Wrist (15), Right Wrist (16), Left Elbow (13), Right Elbow (14).
   * **Head / Orientation:** Nose (0), Left Ear (7), Right Ear (8).
 
-#### Per-Frame Processing Latency Budget (< 22ms Total)
-| Pipeline Stage | Allocated Latency |
-| :--- | :--- |
-| Frame Capture / Decompression | 3.0 ms |
-| Color Space Conversion (BGR -> RGB) | 0.8 ms |
-| MediaPipe Pose Forward Pass | 14.5 ms |
-| Posture Trigonometry & Feature Extraction | 1.2 ms |
-| Thread Synchronization & Queue Dispatch | 0.5 ms |
-| Buffer Overhead Margin | 1.5 ms |
-| **Total Per-Frame Latency** | **21.5 ms < 22.0 ms SLA** |
+#### Per-Frame Latency Measurements
+The configured 22 ms value is a budget/target, not a measured SLA or steady-state guarantee. Runtime output exposes `capture_ms`, `queue_wait_ms`, `color_convert_ms`, `mediapipe_ms`, `posture_calc_ms`, `total_latency_ms`, and `drop_count`. `sla_satisfied` means the current frame was within the configured target.
 
 ---
 
@@ -298,7 +291,7 @@ When a coaching session concludes, raw time-series metrics accumulated across hu
                         v
        +-----------------------------------+
        | Live WebSocket Feedback Dispatch |  --> (Client Real-Time HUD Alerts)
-       | - Per-frame Latency & 30 FPS      |
+       | - Measured latency & FPS          |
        +-----------------------------------+
                         |
                         | (Accumulate Session Time-Series)
@@ -338,9 +331,9 @@ When a coaching session concludes, raw time-series metrics accumulated across hu
    * OpenCV (`cv2`) and MediaPipe run their core compute in compiled C++ threads, releasing the GIL during tensor evaluation.
    * Frame capture runs in an isolated Python `threading.Thread` dedicated solely to socket/hardware device reading and `put_nowait()` dispatch.
    * PyTorch tensor operations leverage native vectorized multi-threaded BLAS/MKL kernels.
-2. **Backpressure & Drop-Frame Guarantee:**
+2. **Backpressure & Stale-Frame Handling:**
    * The frame queue uses a strict capacity of 2. If the inference worker is occupied, incoming frames overwrite the queue slot rather than buffering.
-   * Total latency cannot drift or accumulate over long presentation sessions.
+   * This bounds queued backlog; it does not guarantee a particular end-to-end latency or throughput.
 3. **Graceful Shutdown & Signal Handling:**
    * Thread workers monitor an atomic `threading.Event` stop flag.
    * Upon receipt of a termination signal or session stop command, camera handles and native contexts are closed safely within < 50ms.

@@ -48,7 +48,7 @@ def decode_image_frame(data: str | bytes) -> Optional[np.ndarray]:
 
 @ws_router.websocket("/ws/v1/session/{session_id}")
 async def presentation_stream(websocket: WebSocket, session_id: str):
-    """Full-duplex WebSocket stream handling live frames and broadcasting <22ms pose telemetry."""
+    """Full-duplex WebSocket stream for live frames and measured pose telemetry."""
     await websocket.accept()
 
     try:

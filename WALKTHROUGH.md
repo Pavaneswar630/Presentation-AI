@@ -9,13 +9,13 @@ This document provides a comprehensive technical walkthrough of **Presentation A
 | Subsystem / Tool | What Was Used | Why It Was Used (Technical Rationale) | Alternatives Considered & Rejected |
 | :--- | :--- | :--- | :--- |
 | **Backend Framework** | **FastAPI (Python)** | Native `asyncio` event loop; first-class WebSocket routing; high-speed Pydantic v2 data validation compiled in Rust; auto-generated OpenAPI documentation. | **Flask / Django:** Lack native high-concurrency WebSocket performance without complex WSGI/ASGI monkey-patching. |
-| **Real-Time Transport** | **Full-Duplex WebSockets (`/ws/v1/session/{id}`)** | Persistent, single-socket bi-directional connection allowing continuous 30 FPS client-to-server video frame transmission and sub-5ms server-to-client telemetry feedback loops. | **HTTP Short/Long Polling:** Incurs massive TCP handshake and HTTP header overhead ($>80\text{ms}$ latency). **WebRTC Data Channels:** Excessive connection signaling complexity for client-server telemetry. |
-| **Video Concurrency** | **Dual-Threaded Architecture with Bounded Queue (`maxsize=2`, `drop_stale=True`)** | Completely separates camera I/O from neural inference. If inference takes 18ms, incoming camera frames never queue up or induce lag; stale frames are immediately discarded to keep latency strictly $< 22\text{ms}$. | **Single-Threaded Loop:** Sequential execution drops frame rate to $<15\text{ FPS}$ whenever inference spikes. **Unbounded Queue:** Causes memory leaks and accumulating buffer lag (user sees 5-second delayed alerts). |
-| **Pose Estimation** | **OpenCV (`cv2`) + Google MediaPipe Pose** | MediaPipe BlazePose pipeline runs in $\approx 14\text{ms}$ on commodity CPUs via optimized C++ TFLite kernels; outputs 33 3D normalized landmarks ($x, y, z, \text{visibility}$) with internal 1-Euro smoothing filters to eliminate jitter. | **YOLOv8-Pose / OpenPose:** Significantly higher compute footprint ($>45\text{ms}$ on CPU without dedicated high-end GPU), violating the $<22\text{ms}$ latency SLA. |
+| **Real-Time Transport** | **Full-Duplex WebSockets (`/ws/v1/session/{id}`)** | Persistent, single-socket bi-directional connection for browser video/audio input and discrete live telemetry and coaching-alert events. Actual throughput and latency depend on the client, network, and hardware. | **HTTP Short/Long Polling:** Requires repeated requests. **WebRTC Data Channels:** Adds connection signaling complexity for this client-server telemetry use case. |
+| **Video Concurrency** | **Dual-Threaded Architecture with Bounded Queue (`maxsize=2`, `drop_stale=True`)** | Separates frame ingestion from pose inference and drops queued stale frames when saturated. Runtime telemetry reports observed capture, queue, inference, and total latency; the 22 ms setting is a target, not a guarantee. | **Single-Threaded Loop:** Couples frame ingestion to inference. **Unbounded Queue:** Can accumulate delayed frames. |
+| **Pose Estimation** | **OpenCV (`cv2`) + Google MediaPipe Pose** | MediaPipe outputs 33 normalized pose landmarks when a person is detected. Processing time and effective FPS are measured on target hardware with `scripts/benchmark_pose_webcam.py`; synthetic fallback output is labeled separately. | **YOLOv8-Pose / OpenPose:** Alternative pose backends with different accuracy and resource trade-offs. |
 | **Vector Index** | **FAISS HNSW (`IndexHNSWFlat`, $M=16$, metric: Inner Product)** | Hierarchical Navigable Small World (HNSW) graph provides logarithmic $O(\log N)$ search complexity; sub-millisecond retrieval latency ($0.22\text{ms}$); $M=16$ provides high graph connectivity with minimal memory overhead ($1.5\text{ KB/vector}$). | **FAISS FlatL2:** $O(N)$ exhaustive brute-force search that scales poorly as corpus expands. **IVF-PQ:** Compresses vectors, causing unacceptable recall loss (drops Hit Rate@3 below 0.82 target). |
 | **Embeddings** | **`BAAI/bge-large-en-v1.5` (1024-d, $L_2$-Normalized)** | State-of-the-art dense semantic retrieval model on MTEB benchmarks; 1024 dimensions capture nuanced rhetorical and physiological advice. When $L_2$-normalized, inner product equals cosine similarity. | **`all-MiniLM-L6-v2` (384-d):** Insufficient semantic discriminative capacity for nuanced presentation defect coaching. |
 | **Chunking Strategy** | **256-Token Sliding Window with 32-Token Overlap** | Speech coaching drills typically span 3–5 sentences ($120 - 200$ words). 256 tokens isolate the diagnosis and actionable drill without semantic dilution. 32-token overlap guarantees key phrases crossing boundaries are never severed. | **Sentence Chunking:** Chunks are too fragmented ($<40$ tokens), losing context. **512+ Tokens:** Dilutes specific coaching advice with irrelevant surrounding chatter. |
-| **Analytics Engine** | **PyTorch & NumPy Vectorized Tensors** | Hardware-accelerated temporal tensor processing; calculates rolling window variance, kinetic energy integrals, and exponential stability curves across thousands of frames in $< 5\text{ms}$. | **Pure Python Iterative Loops:** $100\times$ slower; causes UI freeze during session finalization. |
+| **Analytics Engine** | **Post-session PyTorch & NumPy** | Computes session-wide posture statistics from accumulated telemetry after the live session; PyTorch is not used for live pose inference. Runtime is hardware- and session-dependent. | **Pure Python Iterative Loops:** A simpler alternative for smaller sessions. |
 | **Speech Analytics** | **Web Speech API + Regex Pattern Matcher** | Real-time browser speech-to-text; streaming word timestamps; token-level regular expressions detect single fillers ("um", "uh", "like") and multi-word disfluencies ("you know", "kind of"). | **Whisper Large Local Model:** Requires heavy local GPU VRAM ($>4\text{ GB}$) and introduces $1.5\text{s}$ transcription lag during live coaching. |
 | **Client Dashboard** | **HTML5 Canvas + Tailwind CSS + Chart.js** | Zero build-step requirement; instant load; transparent Canvas HUD overlay mirrors video and draws skeleton vectors at native screen refresh rate; Chart.js provides dynamic 5-axis Radar and time-series charts. | **Heavy React/Vue Boilerplate:** Adds node/webpack build friction and complex virtual DOM overhead for high-frequency 30 FPS canvas rendering. |
 
@@ -60,20 +60,20 @@ The system operates across **8 sequential and concurrent phases**:
 1. Browser draws video frames onto an offscreen HTML5 canvas, exports Base64 JPEG buffers, and streams `frame_packet` payloads over WebSocket at 30 FPS.
 2. Server WebSocket router decodes the image bytes and invokes `pipeline.push_external_frame(image)`.
 3. `FrameCaptureWorker` (Thread 1) attempts `put_nowait()` into `queue.Queue(maxsize=2)`.
-4. **Stale Frame Drop Logic:** If Thread 2 is currently executing a forward pass, the queue pops the oldest frame, increments `dropped_frames`, and stores the newest frame. This guarantees the pipeline **never lags behind real-time**.
+4. **Stale Frame Drop Logic:** If Thread 2 is currently executing a forward pass, the queue pops the oldest frame, increments `dropped_frames`, and stores the newest frame. This bounds queued backlog; it does not guarantee a particular end-to-end delay or FPS.
 
 #### Phase 4: High-Speed Neural Inference & Posture Geometry (Thread 2)
 1. `PoseInferenceWorker` (Thread 2) pops the freshest frame via `get()`.
-2. Measures capture duration ($T_{capture} = t_{pop} - t_{captured}$).
-3. Converts color space (BGR $\to$ RGB) and runs MediaPipe Pose forward pass ($T_{infer} \approx 13.5\text{ms}$).
+2. Measures camera read duration separately from time waiting in the queue.
+3. Converts color space (BGR $\to$ RGB) and records MediaPipe Pose processing time for this frame.
 4. Maps 33 raw landmarks into presentation keypoints:
    * Shoulders: Left ($I_{11}$), Right ($I_{12}$)
    * Mid-Shoulder: $\frac{I_{11} + I_{12}}{2}$
    * Mid-Hip: $\frac{I_{23} + I_{24}}{2}$
    * Wrists: Left ($I_{15}$), Right ($I_{16}$)
    * Nose: ($I_0$)
-5. `PostureStabilityCalculator` computes shoulder tilt angle $\theta$, spine vertical deviation angle $\phi$, hand velocity $v_{hand}$, and instantaneous stability ($T_{calc} \approx 1.1\text{ms}$).
-6. Total latency is verified: $T_{total} = T_{capture} + T_{infer} + T_{calc} \le 22.0\text{ms}$. If satisfied, `sla_satisfied = true`.
+5. `PostureStabilityCalculator` computes shoulder tilt angle $\theta$, spine vertical deviation angle $\phi$, hand velocity $v_{hand}$, and instantaneous stability.
+6. Capture read time, queue wait, color conversion, MediaPipe processing, posture calculation, total capture-to-result latency, and dropped frames are recorded. `sla_satisfied` indicates whether this frame met the configured budget; it is not a steady-state performance guarantee.
 
 #### Phase 5: Live HUD Feedback & Alert Broadcast
 1. Processed frame result is dispatched to registered callbacks.
@@ -81,7 +81,7 @@ The system operates across **8 sequential and concurrent phases**:
 3. If slumping persists ($\phi > 10.0^\circ$) or shoulders are uneven ($\theta > 5.0^\circ$), server dispatches a high-priority `coaching_alert` event.
 4. Client browser receives telemetry:
    * Overlays skeleton landmarks on live video: draws blue shoulder alignment bar, purple vertical spine plumb line, and green joint dots.
-   * Updates Latency SLA badge (green pulsing badge when $<22\text{ms}$).
+   * Updates the latency-budget comparison and measured FPS.
    * Updates FPS meter, Stability gauge, and WPM counter.
    * Displays animated floating alert toast: e.g. *"⚠️ SLUMPED_SPINE_DETECTED: Spine deviation at 14.2°. Roll shoulders back!"*
 
@@ -90,11 +90,11 @@ The system operates across **8 sequential and concurrent phases**:
 2. In-memory session buffer logs token timestamps and matches filler patterns ("um", "uh", "like", "you know").
 3. Live HUD updates filler count and calculates real-time speaking cadence.
 
-#### Phase 7: Session Termination & PyTorch Analytics Processing
+#### Phase 7: Session Termination & Post-Session Analytics
 1. User clicks **"End & Analyze"**.
 2. Frontend calls `POST /api/v1/sessions/{id}/stop`.
 3. Worker threads halt and camera stream closes.
-4. `PostureAnalyticsEngine` runs PyTorch vectorized tensor operations:
+4. `PostureAnalyticsEngine` runs post-session PyTorch/NumPy statistics (PyTorch is not in the live inference path):
    * Computes angular variance $\sigma^2_\theta$ (shoulder sway) and $\sigma^2_\phi$ (spine slump).
    * Computes mean kinetic hand jitter $\bar{v}_{hand}$.
    * Solves exponential stability equation: $S_{posture} = 100 \cdot \exp(-[\alpha \sigma^2_\theta + \beta \sigma^2_\phi + \gamma \bar{v}_{hand}])$.
@@ -194,17 +194,17 @@ When a defect is detected during the presentation, the offline FAISS HNSW engine
 
 ---
 
-## 4. Latency SLA Budget & Verification
+## 4. Latency Budget & Webcam Measurement
 
-The computer vision worker enforces a **strict $< 22\text{ms}$ latency budget** per frame to guarantee a steady 30 FPS throughput:
+The default 22 ms value is a configurable per-frame **budget/target**, not an SLA guarantee or an empirical result. Run a real 60-second camera measurement at a requested 640×480 resolution with:
 
-$$\text{Latency Budget Breakdown: } 3.0\text{ms (Capture)} + 0.8\text{ms (Color)} + 14.5\text{ms (MediaPipe)} + 1.2\text{ms (Math)} + 0.5\text{ms (Dispatch)} + 1.5\text{ms (Margin)} = \mathbf{21.5\text{ms} < 22.0\text{ms}}$$
+```bash
+python scripts/benchmark_pose_webcam.py --camera-index 0 --duration-seconds 60 --width 640 --height 480 --output reports/webcam_benchmark.json
+```
 
-### Empirical Verification Test
-The automated test `test_dual_threaded_pose_pipeline_inference` feeds continuous synthetic frames and verifies:
-1. `sla_satisfied == True` across all processed frames.
-2. `pipeline_fps` stabilizes at $30.0\text{ FPS}$.
-3. Zero dropped frame accumulation in the bounded queue.
+For MediaPipe Tasks, supply a local Pose Landmarker model asset with `--model-asset-path` or `PRES_AI_POSE_MODEL_ASSET_PATH`. The report contains measured capture and MediaPipe timing, queue wait, end-to-end processed FPS, actual camera resolution, dropped frames, latency-budget outcomes, and the number of frames with MediaPipe landmarks. `test_dual_threaded_pose_pipeline_inference` uses synthetic frames to verify pipeline behavior only; it is not a webcam benchmark.
+
+The repository currently has no Server-Sent Events endpoint. Question generation returns a completed JSON response over REST, and live posture/probe updates are discrete WebSocket events; neither is token-by-token output.
 
 ---
 
@@ -246,7 +246,7 @@ tests/test_video_pipeline.py::test_dual_threaded_pose_pipeline_inference PASSED 
 
 ## 6. Summary of Key Achievements
 
-1. **Sub-22ms Vision Pipeline:** Proven $<22\text{ms}$ per-frame processing latency and steady 30 FPS through decoupled capture/inference OS threads with drop-stale bounded ring buffers.
+1. **Measured Vision Pipeline:** Reports capture, inference, queue, total latency, FPS, and dropped frames; the default 22 ms value is a configurable target, not a measured guarantee.
 2. **Passage-Grounded RAG Evaluation:** 1,000-transcript distractor corpus combined with 40 grounded coaching passages (`eval/corpus.jsonl`, `eval/retrieval_eval.jsonl`). Prior domain-level `Hit Rate@3 = 0.850` claims were retracted because they masked `EMBEDDING_BACKEND=hash_fallback` (true passage Recall@3 = `0.225` vs BM25 = `0.900` on `combined_1000`). Real `BAAI/bge-large-en-v1.5` FAISS HNSW (`M=16`, `efSearch` 32/64/128) numbers must be collected with `python scripts/eval_retrieval.py --require-bge` in an environment with `faiss-cpu` and `sentence-transformers`.
 3. **PyTorch Vectorized Kinematics:** Tensorized exponential posture stability scoring and sliding-window cadence analytics synthesizing structured JSON reports.
 4. **FastAPI & Full-Duplex WebSockets:** Seamless streaming gateway with live HUD alerts.

@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-The **Presentation AI Post-Session Analytics Engine** converts discrete per-frame 3D landmark points into continuous kinematic and geometric time-series. These time-series are evaluated using **PyTorch/NumPy** tensor operations to produce calibrated 0–100 scores for physical presence and speech delivery.
+The **Presentation AI Post-Session Analytics Engine** converts discrete per-frame 3D landmark points into continuous kinematic and geometric time-series. These time-series are evaluated using **PyTorch/NumPy** operations after the live session to produce calibrated 0–100 scores for physical presence and speech delivery. PyTorch is not used for live pose inference.
 
 ---
 

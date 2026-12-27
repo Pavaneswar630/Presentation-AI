@@ -1,0 +1,40 @@
+{
+  "measurement_type": "real_webcam",
+  "duration_seconds": 60.0,
+  "camera_index": 0,
+  "requested_resolution": [
+    640,
+    480
+  ],
+  "actual_resolution": [
+    640,
+    480
+  ],
+  "captured_frames": 1770,
+  "processed_frames": 1764,
+  "end_to_end_fps": 29.4,
+  "capture_ms": {
+    "mean": 33.96,
+    "p95": 67.88
+  },
+  "mediapipe_ms": {
+    "mean": 19.3,
+    "p95": 22.31
+  },
+  "queue_wait_ms": {
+    "mean": 8.14,
+    "p95": 19.91
+  },
+  "total_latency_ms": {
+    "mean": 61.66,
+    "p95": 88.21
+  },
+  "latency_budget_ms": 22.0,
+  "frames_within_budget": 0,
+  "drop_count": 6,
+  "pose_backend_frames": {
+    "synthetic_fallback": 111,
+    "mediapipe_tasks": 1653
+  },
+  "mediapipe_pose_detected_frames": 1653
+}

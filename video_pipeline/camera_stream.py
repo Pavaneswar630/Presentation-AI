@@ -24,11 +24,15 @@ class FrameCaptureWorker:
         self,
         source: Union[int, str] = 0,
         queue_maxsize: int = 2,
-        drop_stale: bool = True
+        drop_stale: bool = True,
+        capture_width: Optional[int] = None,
+        capture_height: Optional[int] = None
     ):
         self.source = source
         self.queue_maxsize = queue_maxsize
         self.drop_stale = drop_stale
+        self.capture_width = capture_width
+        self.capture_height = capture_height
 
         self._frame_queue: queue.Queue[FramePacket] = queue.Queue(maxsize=queue_maxsize)
         self._stop_event = threading.Event()
@@ -38,6 +42,8 @@ class FrameCaptureWorker:
         self._seq_counter = 0
         self._total_captured = 0
         self._dropped_frames = 0
+        self._source_opened = False
+        self._actual_resolution: Optional[tuple[int, int]] = None
 
     @property
     def frame_queue(self) -> queue.Queue[FramePacket]:
@@ -50,6 +56,14 @@ class FrameCaptureWorker:
     @property
     def dropped_frames(self) -> int:
         return self._dropped_frames
+
+    @property
+    def source_opened(self) -> bool:
+        return self._source_opened
+
+    @property
+    def actual_resolution(self) -> Optional[tuple[int, int]]:
+        return self._actual_resolution
 
     def start(self) -> None:
         """Starts the capture worker thread."""
@@ -87,6 +101,7 @@ class FrameCaptureWorker:
     def _dispatch_packet(self, packet: FramePacket) -> bool:
         """Pushes packet into bounded queue, dropping stale frames if queue is saturated."""
         self._total_captured += 1
+        packet.enqueued_at = time.perf_counter()
         try:
             self._frame_queue.put_nowait(packet)
             return True
@@ -100,6 +115,7 @@ class FrameCaptureWorker:
                     return True
                 except (queue.Empty, queue.Full):
                     pass
+            self._dropped_frames += 1
             return False
 
     def _open_source(self) -> bool:
@@ -115,6 +131,11 @@ class FrameCaptureWorker:
                 return False
             # Request low buffer size to reduce hardware latency if supported
             self._cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            if self.capture_width is not None:
+                self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.capture_width)
+            if self.capture_height is not None:
+                self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.capture_height)
+            self._source_opened = True
             return True
         except Exception as e:
             logger.exception(f"Error opening video source {self.source}: {e}")
@@ -122,6 +143,7 @@ class FrameCaptureWorker:
 
     def _release_source(self) -> None:
         """Releases the camera handle."""
+        self._source_opened = False
         if self._cap is not None:
             try:
                 self._cap.release()
@@ -142,16 +164,20 @@ class FrameCaptureWorker:
                 time.sleep(0.005)
                 continue
 
+            read_started_at = time.perf_counter()
             ret, frame = self._cap.read()
+            read_finished_at = time.perf_counter()
             if not ret or frame is None:
                 logger.warning("Frame read failed or video source reached EOF.")
                 time.sleep(0.01)
                 continue
 
+            self._actual_resolution = (int(frame.shape[1]), int(frame.shape[0]))
             self._seq_counter += 1
             pkt = FramePacket(
                 sequence_id=self._seq_counter,
-                timestamp=time.perf_counter(),
-                frame=frame
+                timestamp=read_finished_at,
+                frame=frame,
+                capture_ms=(read_finished_at - read_started_at) * 1000.0
             )
             self._dispatch_packet(pkt)

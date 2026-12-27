@@ -7,6 +7,7 @@ import uuid
 from typing import Dict, Optional, List, Any
 from dataclasses import dataclass, field
 
+from config.settings import settings
 from video_pipeline.pose_worker import DualThreadedPosePipeline
 from video_pipeline.types import PoseFrameResult
 from analytics.models import TelemetryPoint, PostSessionReport
@@ -63,7 +64,8 @@ class SessionManager:
         pipeline = DualThreadedPosePipeline(
             video_source="EXTERNAL",
             max_latency_sla_ms=max_latency_sla_ms,
-            drop_stale=True
+            drop_stale=True,
+            model_asset_path=settings.pose_model_asset_path
         )
 
         state = SessionState(

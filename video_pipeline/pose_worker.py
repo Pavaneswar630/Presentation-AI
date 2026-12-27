@@ -1,4 +1,4 @@
-"""Dual-threaded OpenCV & MediaPipe pose tracking worker with sub-22ms SLA profiling."""
+"""Dual-threaded OpenCV and MediaPipe pose worker with configurable latency-budget profiling."""
 
 import logging
 import queue
@@ -34,8 +34,8 @@ logger = logging.getLogger("presentation_ai.video_pipeline.pose_worker")
 class DualThreadedPosePipeline:
     """Orchestrates multi-threaded video capture and MediaPipe pose estimation.
     
-    Guarantees steady 30 FPS throughput and enforces the <22ms per-frame processing SLA
-    by decoupling frame ingestion from heavy neural network forward passes.
+    Separates frame ingestion from pose inference and compares measured frame latency
+    with a configurable target. Throughput and latency depend on the runtime hardware.
     """
 
     def __init__(
@@ -46,19 +46,25 @@ class DualThreadedPosePipeline:
         min_detection_confidence: float = 0.5,
         min_tracking_confidence: float = 0.5,
         max_latency_sla_ms: float = 22.0,
-        drop_stale: bool = True
+        drop_stale: bool = True,
+        capture_width: Optional[int] = None,
+        capture_height: Optional[int] = None,
+        model_asset_path: Optional[str] = None
     ):
         self.max_latency_sla_ms = max_latency_sla_ms
         self.model_complexity = model_complexity
         self.smooth_landmarks = smooth_landmarks
         self.min_detection_confidence = min_detection_confidence
         self.min_tracking_confidence = min_tracking_confidence
+        self.model_asset_path = model_asset_path
 
         # Thread 1: Dedicated Capture Worker
         self.capture_worker = FrameCaptureWorker(
             source=video_source,
             queue_maxsize=2,
-            drop_stale=drop_stale
+            drop_stale=drop_stale,
+            capture_width=capture_width,
+            capture_height=capture_height
         )
 
         # Posture geometry calculator
@@ -68,12 +74,14 @@ class DualThreadedPosePipeline:
         self._stop_event = threading.Event()
         self._inference_thread: Optional[threading.Thread] = None
         self._pose_detector = None
+        self._pose_api: Optional[str] = None
+        self._last_task_timestamp_ms = 0
 
         # Result callbacks
         self._callbacks: List[Callable[[PoseFrameResult], None]] = []
 
         # FPS & Telemetry
-        self._ema_fps: float = 30.0
+        self._ema_fps: float = 0.0
         self._last_frame_finish_time: float = 0.0
         self._total_processed: int = 0
         self._sla_violations: int = 0
@@ -137,12 +145,39 @@ class DualThreadedPosePipeline:
                 min_detection_confidence=self.min_detection_confidence,
                 min_tracking_confidence=self.min_tracking_confidence
             )
+            self._pose_api = "solutions"
+        elif (
+            mp is not None
+            and hasattr(mp, "tasks")
+            and hasattr(mp.tasks, "vision")
+            and hasattr(mp.tasks.vision, "PoseLandmarker")
+        ):
+            if not self.model_asset_path:
+                logger.warning(
+                    "MediaPipe Tasks Pose is available but no model asset is configured. "
+                    "Set PRES_AI_POSE_MODEL_ASSET_PATH or pass model_asset_path; "
+                    "using synthetic landmark fallback."
+                )
+                self._pose_detector = None
+                self._pose_api = None
+                return
+
+            options = mp.tasks.vision.PoseLandmarkerOptions(
+                base_options=mp.tasks.BaseOptions(model_asset_path=self.model_asset_path),
+                running_mode=mp.tasks.vision.RunningMode.VIDEO,
+                num_poses=1,
+                min_pose_detection_confidence=self.min_detection_confidence,
+                min_tracking_confidence=self.min_tracking_confidence
+            )
+            self._pose_detector = mp.tasks.vision.PoseLandmarker.create_from_options(options)
+            self._pose_api = "tasks"
         else:
             logger.warning(
                 "MediaPipe Pose solution not found or not installed. "
-                "Running in synthetic benchmark / fallback mode."
+                "Using synthetic landmark fallback."
             )
             self._pose_detector = None
+            self._pose_api = None
 
     def _close_mediapipe(self) -> None:
         """Releases native MediaPipe graph resources."""
@@ -153,6 +188,7 @@ class DualThreadedPosePipeline:
                 logger.error(f"Error closing MediaPipe detector: {e}")
             finally:
                 self._pose_detector = None
+                self._pose_api = None
 
     def _inference_loop(self) -> None:
         """Continuous inference worker loop running on Thread 2."""
@@ -169,7 +205,7 @@ class DualThreadedPosePipeline:
             if not result.latency.sla_satisfied:
                 self._sla_violations += 1
                 logger.debug(
-                    f"SLA Violation frame #{result.sequence_id}: "
+                    f"Latency budget exceeded on frame #{result.sequence_id}: "
                     f"{result.latency.total_latency_ms:.2f}ms > {self.max_latency_sla_ms}ms"
                 )
 
@@ -183,39 +219,47 @@ class DualThreadedPosePipeline:
     def process_frame(self, packet: FramePacket) -> PoseFrameResult:
         """Performs high-efficiency inference and latency accounting on a single frame."""
         t_capture_pop = time.perf_counter()
-        capture_latency_ms = (t_capture_pop - packet.timestamp) * 1000.0
+        queued_at = packet.enqueued_at or packet.timestamp
+        queue_wait_ms = max(0.0, (t_capture_pop - queued_at) * 1000.0)
 
-        # Stage 1: Color Conversion & MediaPipe Forward Pass
         t_pre_infer = time.perf_counter()
-        landmarks = self._extract_landmarks(packet.frame)
+        landmarks, color_convert_ms, mediapipe_ms, pose_backend = (
+            self._extract_landmarks_with_timing(packet.frame, packet.timestamp)
+        )
         t_post_infer = time.perf_counter()
         inference_latency_ms = (t_post_infer - t_pre_infer) * 1000.0
 
-        # Stage 2: Geometric Posture Trigonometry
         t_pre_calc = time.perf_counter()
         posture = self.posture_calc.calculate(landmarks, packet.timestamp)
         t_post_calc = time.perf_counter()
         posture_calc_ms = (t_post_calc - t_pre_calc) * 1000.0
 
-        # Latency accounting
-        total_latency_ms = (t_post_calc - packet.timestamp) * 1000.0
+        capture_started_at = packet.timestamp - (packet.capture_ms / 1000.0)
+        total_latency_ms = (t_post_calc - capture_started_at) * 1000.0
         sla_satisfied = total_latency_ms <= self.max_latency_sla_ms
 
-        # FPS calculation using Exponential Moving Average (alpha=0.1)
         now = time.perf_counter()
         if self._last_frame_finish_time > 0:
             frame_dt = now - self._last_frame_finish_time
             if frame_dt > 0:
                 inst_fps = 1.0 / frame_dt
-                self._ema_fps = 0.1 * inst_fps + 0.9 * self._ema_fps
+                self._ema_fps = (
+                    inst_fps if self._ema_fps == 0.0
+                    else 0.1 * inst_fps + 0.9 * self._ema_fps
+                )
         self._last_frame_finish_time = now
 
         latency = LatencyBreakdown(
-            capture_ms=capture_latency_ms,
+            capture_ms=packet.capture_ms,
             inference_ms=inference_latency_ms,
             posture_calc_ms=posture_calc_ms,
             total_latency_ms=total_latency_ms,
-            sla_satisfied=sla_satisfied
+            sla_satisfied=sla_satisfied,
+            queue_wait_ms=queue_wait_ms,
+            color_convert_ms=color_convert_ms,
+            mediapipe_ms=mediapipe_ms,
+            drop_count=self.capture_worker.dropped_frames,
+            pose_backend=pose_backend
         )
 
         return PoseFrameResult(
@@ -229,24 +273,70 @@ class DualThreadedPosePipeline:
 
     def _extract_landmarks(self, frame: np.ndarray) -> KeyLandmarks:
         """Extracts key landmarks from raw frame using MediaPipe or synthetic fallback."""
+        landmarks, _, _, _ = self._extract_landmarks_with_timing(frame)
+        return landmarks
+
+    def _extract_landmarks_with_timing(
+        self, frame: np.ndarray, timestamp: Optional[float] = None
+    ) -> Tuple[KeyLandmarks, float, float, str]:
+        """Returns landmarks with separately measured color-conversion and pose time."""
+        color_convert_ms = 0.0
+        mediapipe_ms = 0.0
         if self._pose_detector is not None:
             try:
-                # Convert BGR to RGB for MediaPipe
+                conversion_started_at = time.perf_counter()
                 if cv2 is not None:
                     rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 else:
                     rgb_frame = frame
+                color_convert_ms = (
+                    time.perf_counter() - conversion_started_at
+                ) * 1000.0
 
-                # Run inference
-                results = self._pose_detector.process(rgb_frame)
+                inference_started_at = time.perf_counter()
+                if self._pose_api == "tasks":
+                    image = mp.Image(
+                        image_format=mp.ImageFormat.SRGB,
+                        data=rgb_frame
+                    )
+                    timestamp_ms = max(
+                        int((timestamp or time.perf_counter()) * 1000),
+                        self._last_task_timestamp_ms + 1
+                    )
+                    results = self._pose_detector.detect_for_video(image, timestamp_ms)
+                    self._last_task_timestamp_ms = timestamp_ms
+                    raw_landmarks = (
+                        results.pose_landmarks[0]
+                        if results and results.pose_landmarks
+                        else None
+                    )
+                else:
+                    results = self._pose_detector.process(rgb_frame)
+                    raw_landmarks = (
+                        results.pose_landmarks.landmark
+                        if results and results.pose_landmarks
+                        else None
+                    )
+                mediapipe_ms = (
+                    time.perf_counter() - inference_started_at
+                ) * 1000.0
 
-                if results and results.pose_landmarks:
-                    return self._map_mediapipe_landmarks(results.pose_landmarks.landmark)
+                if raw_landmarks:
+                    return (
+                        self._map_mediapipe_landmarks(raw_landmarks),
+                        color_convert_ms,
+                        mediapipe_ms,
+                        f"mediapipe_{self._pose_api}"
+                    )
             except Exception as e:
                 logger.error(f"Inference error in MediaPipe Pose: {e}")
 
-        # Fallback / synthetic landmark simulation for testing environments
-        return self._create_simulated_landmarks()
+        return (
+            self._create_simulated_landmarks(),
+            color_convert_ms,
+            mediapipe_ms,
+            "synthetic_fallback"
+        )
 
     def _map_mediapipe_landmarks(self, raw_landmarks) -> KeyLandmarks:
         """Maps MediaPipe 33-landmark schema into presentation posture geometry."""

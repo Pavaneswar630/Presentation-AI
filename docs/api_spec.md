@@ -6,6 +6,8 @@ The **Presentation AI** backend exposes dual communication interfaces:
 1. **REST API (HTTP/1.1 & HTTP/2):** Handles session lifecycles, configuration provisioning, health checks, post-session reports, and interactive audience-question generation.
 2. **WebSocket Interface (`/ws/v1/session/{session_id}`):** Provides full-duplex streaming for real-time video frames, speech tokens, pose telemetry, coaching alerts, and live probing questions.
 
+Question generation returns a completed JSON response from REST. The current backend does not provide an SSE endpoint or token-by-token generation; live telemetry and probes are discrete WebSocket events.
+
 * **Base URL:** `http://localhost:8000`
 * **WebSocket URL:** `ws://localhost:8000/ws/v1/session/{session_id}`
 * **Default Content-Type:** `application/json`
@@ -345,7 +347,8 @@ Requests an immediate probe based on speech from the last 30 seconds.
 
 #### Message A: `live_metrics` (Per-Frame / Periodic Telemetry)
 * **Frequency:** Emitted every frame or decimated to 15 Hz for network efficiency.
-* **Processing Guarantee:** Latency $< 22\text{ms}$.
+* **Latency:** `sla_satisfied` compares the measured frame latency with the configured budget/target (22 ms by default); it is not a processing guarantee.
+* The sample values below illustrate the schema and are not benchmark results.
 ```json
 {
   "event": "live_metrics",
@@ -353,9 +356,14 @@ Requests an immediate probe based on speech from the last 30 seconds.
   "timestamp": 1731213605.438,
   "latency": {
     "capture_ms": 2.8,
+    "queue_wait_ms": 0.0,
+    "color_convert_ms": 0.8,
+    "mediapipe_ms": 12.6,
     "inference_ms": 13.4,
     "posture_calc_ms": 1.1,
-    "total_frame_latency_ms": 17.3,
+    "total_latency_ms": 17.3,
+    "drop_count": 0,
+    "pose_backend": "mediapipe_tasks",
     "sla_satisfied": true
   },
   "pipeline_fps": 30.1,

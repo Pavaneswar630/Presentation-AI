@@ -5,7 +5,7 @@
 [![MediaPipe](https://img.shields.io/badge/MediaPipe-0.10+-00C7B7.svg?style=flat&logo=google)](https://mediapipe.dev)
 [![FAISS](https://img.shields.io/badge/FAISS-HNSW_M=16-blue.svg?style=flat)](https://github.com/facebookresearch/faiss)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.2+-EE4C2C.svg?style=flat&logo=pytorch)](https://pytorch.org)
-[![Latency SLA](https://img.shields.io/badge/Processing_Latency-<22ms_SLA-brightgreen.svg?style=flat)](#latency-budget)
+[![Latency Budget](https://img.shields.io/badge/Latency_Budget-22ms_target-blue.svg?style=flat)](#latency-budget)
 [![Tests](https://img.shields.io/badge/Tests-22%2F22_Passed-brightgreen.svg?style=flat)](#automated-test-results)
 
 **Presentation AI** is an enterprise-grade, asynchronous AI coaching system that delivers real-time body language and vocal delivery feedback during live presentations. It integrates a low-latency dual-threaded computer vision pipeline, an offline FAISS HNSW vector database over 1,000 coaching transcripts, a PyTorch/NumPy post-session analytics engine, interactive audience Q&A and live probing, a FastAPI/WebSocket server, and a cyber-dark web dashboard.
@@ -54,7 +54,7 @@ graph TD
     subgraph VisionPipeline ["Video Pipeline (video_pipeline/)"]
         Worker1["Thread 1: FrameCaptureWorker (Ring Buffer max=2)"]
         Worker2["Thread 2: PoseInferenceWorker (MediaPipe Pose)"]
-        PostureMath["PostureStabilityCalculator (<22ms SLA)"]
+        PostureMath["PostureStabilityCalculator (measured latency)"]
     end
 
     subgraph Analytics ["Analytics Engine (analytics/)"]
@@ -109,7 +109,7 @@ graph TD
 
 ### Module 1: Dual-Threaded Video & Pose Pipeline (`video_pipeline/`)
 
-To guarantee a steady **30 FPS** without camera buffer lag or dropped network packets, the computer vision pipeline strictly decouples video frame ingestion from neural network inference using dedicated OS worker threads and bounded ring-buffer queues (`queue.Queue(maxsize=2)` with `drop_stale=True`).
+The computer vision pipeline decouples video frame ingestion from neural network inference using dedicated OS worker threads and a bounded queue (`queue.Queue(maxsize=2)` with `drop_stale=True`). The 30 FPS figure is a target, not a measured guarantee; runtime FPS and dropped frames are reported from observed processing.
 
 ```
 +---------------------------------------------------------------------------------------+
@@ -138,24 +138,21 @@ To guarantee a steady **30 FPS** without camera buffer lag or dropped network pa
                                                       +-----------------------+
                                                                   |
                                                                   v
-                                                      [ <22ms Live Telemetry ]
+                                                      [ Live Telemetry / 22ms Budget Check ]
 ```
 
-#### Latency Budget Allocation (< 22ms SLA Target)
-$$\begin{array}{|l|r|l|}
-\hline
-\textbf{Pipeline Processing Stage} & \textbf{Allocated Latency} & \textbf{Implementation Mechanism} \\
-\hline
-\text{Frame Capture / Socket Decompression} & 3.0\text{ ms} & \text{Non-blocking IO, single-frame buffer} \\
-\text{Color Space Conversion (BGR}\to\text{RGB)} & 0.8\text{ ms} & \text{Vectorized C++ OpenCV memory layout} \\
-\text{MediaPipe Pose Forward Pass} & 14.5\text{ ms} & \text{Model complexity=1, 1-Euro jitter smoothing} \\
-\text{Posture Trigonometry \& Feature Extraction} & 1.2\text{ ms} & \text{Vectorized 2D/3D angular dot products} \\
-\text{Thread Synchronization \& Queue Dispatch} & 0.5\text{ ms} & \text{Lock-free callback subscribers} \\
-\text{Buffer Overhead Margin} & 1.5\text{ ms} & \text{Hardware headroom buffer} \\
-\hline
-\textbf{Total Per-Frame Latency} & \mathbf{21.5\text{ ms}} & \mathbf{SLA\ Target < 22.0\text{ ms}\ (PASSED)} \\
-\hline
-\end{array}$$
+#### Latency Budget & Webcam Measurement
+The default `max_latency_sla_ms` setting is a **22 ms per-frame budget/target**, not a measured steady-state guarantee. Runtime telemetry separates camera read time (`capture_ms`), queue wait, color conversion, MediaPipe processing, posture calculation, total capture-to-result latency, and stale-frame drops. Live `pipeline_fps` is an observed moving estimate; the benchmark reports processed frames divided by the timed session duration.
+
+Run a real, 60-second webcam measurement at a requested 640×480 resolution (the camera may negotiate a different actual resolution):
+
+```bash
+python scripts/benchmark_pose_webcam.py --camera-index 0 --duration-seconds 60 --width 640 --height 480 --output reports/webcam_benchmark.json
+```
+
+For MediaPipe's Tasks API, download the [Pose Landmarker Lite model](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task) and provide its local path using `--model-asset-path` or `PRES_AI_POSE_MODEL_ASSET_PATH`. The JSON report records actual resolution, captured/processed frames, processed-frame FPS, mean/p95 capture and MediaPipe times, queue wait, total latency, drop count, and frames with real MediaPipe landmarks versus synthetic fallback. The automated blank-frame tests are functional tests only; they are not hardware performance measurements.
+
+**Recorded local run:** 60 seconds at 640×480 produced 1,764 processed frames (**29.4 FPS**); MediaPipe detected poses on 1,653 frames. Mean/p95 total latency was 61.66/88.21 ms, with 6 stale frames dropped and 0 frames within the 22 ms budget. Full measurements are in [`reports/webcam_benchmark.json`](reports/webcam_benchmark.json). These are observations from this machine, not a guarantee for other hardware.
 
 #### Kinematic Formulations
 1. **Shoulder Asymmetry Tilt ($\theta_{shoulder}$):**
@@ -185,7 +182,7 @@ The RAG engine indexes 1,000 speech coaching transcripts into an approximate nea
 
 ### Module 3: Post-Session PyTorch Analytics Engine (`analytics/`)
 
-When a coaching session ends, accumulated telemetry time-series are ingested into the PyTorch/NumPy vectorized analytics processor to synthesize a structured [`PostSessionReport`](analytics/models.py).
+PyTorch is used only after a coaching session ends, when accumulated telemetry time-series are analyzed to synthesize a structured [`PostSessionReport`](analytics/models.py). Live pose inference uses MediaPipe; PyTorch is not part of the live frame path.
 
 #### 1. PyTorch Posture Stability Tensor Equation
 Given temporal angle and kinetic tensors $\mathbf{\Theta} \in \mathbb{R}^N, \mathbf{\Phi} \in \mathbb{R}^N, \mathbf{V}_{hand} \in \mathbb{R}^N$:
@@ -213,7 +210,7 @@ $$S_{posture} = 100 \cdot \exp\left( - \left[ \alpha \sigma^2_\theta + \beta \si
   * Handshake `connection_ack` negotiation.
   * Ingests Base64 JPEG frames and audio tokens.
   * Accepts `request_live_probes` and broadcasts a `live_probe_question` based on recent speech.
-  * Broadcasts `live_metrics` (<22ms SLA check, FPS, angles, WPM) and animated `coaching_alert` notifications.
+  * Broadcasts discrete `live_metrics` (including measured FPS and latency-budget comparison) and `coaching_alert` notifications.
 
 ### Module 5: Interactive Q&A and Live Probes
 
@@ -221,6 +218,7 @@ The question generator analyzes transcript text or timestamped speech tokens to 
 
 * **Targeted questions:** Request 1–10 questions (3 by default) at foundational, probing, or challenging difficulty. Categories include Critical Thinking, Clarification, Feasibility, and Business Impact.
 * **Live probes:** A WebSocket request generates an immediate prompt based on speech from the last 30 seconds, such as asking for the baseline behind a cited metric.
+* **Response delivery:** Question generation currently returns a completed JSON response over REST; live probes are discrete WebSocket events. The backend does not currently expose SSE or token-by-token generation.
 * **Provider options:** Set `GEMINI_API_KEY` or `OPENAI_API_KEY` to use an LLM. `PRES_AI_LLM_PROVIDER`, `PRES_AI_LLM_MODEL`, and `PRES_AI_LLM_BASE_URL` optionally configure the provider, model, and OpenAI-compatible endpoint. With no key, generation uses the built-in offline heuristic and does not require network access.
 * **Resilience:** External requests are asynchronous and retried for transient failures; unavailable or unsuccessful providers fall back to offline generation.
 
@@ -232,9 +230,11 @@ The built-in web dashboard is served directly by the backend at `http://localhos
 
 ### Live Coaching HUD Mode
 
+The following HUD values are illustrative UI copy, not a measured webcam result.
+
 ```
 +---------------------------------------------------------------------------------------------------+
-|  PRESENTATION AI  [v1.0 Real-Time]         LATENCY: 17.3 ms (SLA <22ms)   FPS: 30.1   TIME: 03:24  |
+|  PRESENTATION AI  [v1.0 Real-Time]         LATENCY: 17.3 ms (22ms budget)   FPS: 30.1   TIME: 03:24  |
 +---------------------------------------------------------------------------------------------------+
 |  [ Start Session ]  [ End & Analyze ]  [x] Demo Synthetic Feed   [x] Speech STT   Status: Streaming|
 +--------------------------------------------------------------------+------------------------------+
@@ -305,17 +305,8 @@ Visualizes delivery attributes across the normalized 0–100 rubric:
    [Verbal Clarity: 88] [Gesture Expressiveness: 80.5]
 ```
 
-### 2. Processing Latency SLA Distribution (< 22ms Target)
-```
-Capture (3.0ms)      [███░░░░░░░░░░░░░░░░░░] 13.9%
-BGR->RGB (0.8ms)     [█░░░░░░░░░░░░░░░░░░░░]  3.7%
-MediaPipe (14.5ms)   [██████████████░░░░░░░] 67.4%
-Posture Math (1.2ms) [█░░░░░░░░░░░░░░░░░░░░]  5.6%
-Dispatch (0.5ms)     [░░░░░░░░░░░░░░░░░░░░░]  2.3%
-Margin (1.5ms)       [█░░░░░░░░░░░░░░░░░░░░]  7.0%
---------------------------------------------------
-Total Latency        21.5 ms  <  22.0 ms SLA Target (PASSED)
-```
+### 2. Video Pipeline Measurement
+Use `python scripts/benchmark_pose_webcam.py` for a hardware measurement. Synthetic test frames and the 22 ms budget are not evidence of real-camera FPS or latency.
 
 ### 3. FAISS HNSW Small-World Graph Link Topology ($M=16$)
 ```
@@ -344,7 +335,7 @@ python -m pytest tests -v
 | 1 | `tests/test_video_pipeline.py` | `test_posture_calculator_upright_baseline` | Validates upright posture yields $0.0^\circ$ tilt and $>90$ stability | 0.05s | **PASSED** |
 | 2 | `tests/test_video_pipeline.py` | `test_posture_calculator_shoulder_tilt_detection` | Confirms shoulder asymmetry triggers alert ($>20^\circ$) | 0.02s | **PASSED** |
 | 3 | `tests/test_video_pipeline.py` | `test_frame_capture_worker_drop_stale` | Confirms queue `maxsize=2` drops 3 stale frames under overflow | 0.04s | **PASSED** |
-| 4 | `tests/test_video_pipeline.py` | `test_dual_threaded_pose_pipeline_inference` | End-to-end 30 FPS inference & $<22\text{ms}$ SLA tracking | 0.28s | **PASSED** |
+| 4 | `tests/test_video_pipeline.py` | `test_dual_threaded_pose_pipeline_inference` | Synthetic-frame pipeline behavior and stage telemetry (not a hardware benchmark) | 0.28s | **PASSED** |
 | 5 | `tests/test_rag_engine.py` | `test_transcript_chunker_sizes_and_overlap` | Verifies 256-token chunk size and 32-token overlap | 0.03s | **PASSED** |
 | 6 | `tests/test_rag_engine.py` | `test_faiss_hnsw_indexer_indexing_and_search` | Verifies HNSW $M=16$ index construction and search | 0.08s | **PASSED** |
 | 7 | `tests/test_rag_engine.py` | `test_coaching_retriever_defect_mapping` | Tests semantic defect translation to coaching advice | 0.05s | **PASSED** |
@@ -415,6 +406,7 @@ The server responds with:
 The question-generation REST response includes `session_id`, `transcript_summary`, `targeted_questions` (question, category, rationale, and answer focus), `live_probes`, and `rag_context_used`.
 
 #### Outbound Telemetry Event (Server $\to$ Client)
+The example values below are illustrative and are not measured hardware results.
 ```json
 {
   "event": "live_metrics",
@@ -422,9 +414,14 @@ The question-generation REST response includes `session_id`, `transcript_summary
   "pipeline_fps": 30.1,
   "latency": {
     "capture_ms": 2.8,
+    "queue_wait_ms": 0.0,
+    "color_convert_ms": 0.8,
+    "mediapipe_ms": 12.6,
     "inference_ms": 13.4,
     "posture_calc_ms": 1.1,
-    "total_frame_latency_ms": 17.3,
+    "total_latency_ms": 17.3,
+    "drop_count": 0,
+    "pose_backend": "mediapipe",
     "sla_satisfied": true
   },
   "posture": {
@@ -446,13 +443,13 @@ presentation_ai/
 ├── requirements.txt                   # Production dependencies
 ├── config/
 │   ├── __init__.py
-│   └── settings.py                    # Pydantic Settings & SLA configurations
+│   └── settings.py                    # Pydantic Settings & latency-budget target
 ├── video_pipeline/
 │   ├── __init__.py
 │   ├── types.py                       # LandmarkPoint, KeyLandmarks, LatencyBreakdown
 │   ├── camera_stream.py               # FrameCaptureWorker with bounded ring buffer
 │   ├── posture_calculator.py          # Posture trigonometry & hand kinetic velocity
-│   └── pose_worker.py                 # DualThreadedPosePipeline with <22ms SLA check
+│   └── pose_worker.py                 # DualThreadedPosePipeline with measured stage telemetry
 ├── rag_engine/
 │   ├── __init__.py
 │   ├── chunker.py                     # 256-token chunker with 32-token overlap
@@ -477,6 +474,8 @@ presentation_ai/
 │   ├── index.html                     # Cyber-Dark Presentation AI web dashboard
 │   ├── app.js                         # WebRTC camera, WebSockets, Canvas HUD, Chart.js
 │   └── styles.css                     # Glassmorphic panels & SLA pulse badges
+├── scripts/
+│   └── benchmark_pose_webcam.py       # Real webcam FPS and latency measurement
 ├── reports/
 │   └── sample_session_report.json     # Validated sample output JSON
 ├── docs/
@@ -522,7 +521,7 @@ http://localhost:8000
 ```
 
 1. Click **"Start Session"** to begin real-time posture tracking and speech coaching.
-2. Watch live HUD feedback: shoulder alignment line, spine vector, latency SLA gauge, and WPM meter.
+2. Watch live HUD feedback: shoulder alignment line, spine vector, latency-budget comparison, measured FPS, and WPM meter.
 3. Click **"End & Analyze"** to inspect your 5-axis Radar chart and RAG coaching advice.
 4. In the report, click **"Generate Audience Questions"** to practice answering transcript-aware evaluator questions. During a live session, click **"Ask me a live question"** for an immediate probe.
 

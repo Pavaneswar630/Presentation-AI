@@ -65,7 +65,7 @@ def test_frame_capture_worker_drop_stale():
 
 
 def test_dual_threaded_pose_pipeline_inference():
-    """Verify dual-threaded pipeline inference and <22ms latency tracking on frames."""
+    """Verify telemetry distinguishes measured stages and synthetic fallback frames."""
     pipeline = DualThreadedPosePipeline(
         video_source="EXTERNAL",
         max_latency_sla_ms=22.0,
@@ -92,3 +92,28 @@ def test_dual_threaded_pose_pipeline_inference():
     assert first_res.sequence_id >= 1
     assert first_res.latency.total_latency_ms > 0.0
     assert first_res.posture.stability_index >= 0.0
+    assert first_res.latency.capture_ms == 0.0
+    assert first_res.latency.mediapipe_ms == 0.0
+    assert first_res.latency.pose_backend == "synthetic_fallback"
+    assert first_res.latency.drop_count >= 0
+    assert "queue_wait_ms" in first_res.latency.to_dict()
+    assert first_res.pipeline_fps == 0.0
+
+
+def test_process_frame_separates_capture_time_from_queue_wait():
+    """Capture read duration and time queued are independent measurements."""
+    pipeline = DualThreadedPosePipeline(video_source="EXTERNAL")
+    now = time.perf_counter()
+    packet = FramePacket(
+        sequence_id=1,
+        timestamp=now - 0.020,
+        frame=np.zeros((240, 320, 3), dtype=np.uint8),
+        capture_ms=7.0,
+        enqueued_at=now - 0.010
+    )
+
+    result = pipeline.process_frame(packet)
+
+    assert result.latency.capture_ms == 7.0
+    assert result.latency.queue_wait_ms == pytest.approx(10.0, abs=2.0)
+    assert result.latency.total_latency_ms >= 17.0

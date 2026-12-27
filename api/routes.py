@@ -147,6 +147,7 @@ async def get_session_status(
         "uptime_seconds": round(uptime, 2),
         "pipeline_fps": fps,
         "total_frames_processed": frames,
+        "dropped_frames": state.pipeline.capture_worker.dropped_frames if state.pipeline else 0,
         "sla_violations": violations,
         "telemetry_points_count": len(state.telemetry_history)
     }

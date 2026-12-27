@@ -1,6 +1,6 @@
 """Strongly-typed data definitions for the video pipeline and pose inference worker."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Dict, Any, Optional
 import numpy as np
 
@@ -61,19 +61,29 @@ class PostureMetrics:
 
 @dataclass(slots=True)
 class LatencyBreakdown:
-    """Latency profiling across pipeline stages against <22ms SLA."""
+    """Measured per-frame stage timings and comparison with a configured budget."""
     capture_ms: float
     inference_ms: float
     posture_calc_ms: float
     total_latency_ms: float
     sla_satisfied: bool
+    queue_wait_ms: float = 0.0
+    color_convert_ms: float = 0.0
+    mediapipe_ms: float = 0.0
+    drop_count: int = 0
+    pose_backend: str = "synthetic_fallback"
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "capture_ms": round(self.capture_ms, 2),
+            "queue_wait_ms": round(self.queue_wait_ms, 2),
+            "color_convert_ms": round(self.color_convert_ms, 2),
+            "mediapipe_ms": round(self.mediapipe_ms, 2),
             "inference_ms": round(self.inference_ms, 2),
             "posture_calc_ms": round(self.posture_calc_ms, 2),
             "total_latency_ms": round(self.total_latency_ms, 2),
+            "drop_count": self.drop_count,
+            "pose_backend": self.pose_backend,
             "sla_satisfied": self.sla_satisfied
         }
 
@@ -84,6 +94,8 @@ class FramePacket:
     sequence_id: int
     timestamp: float
     frame: np.ndarray
+    capture_ms: float = 0.0
+    enqueued_at: float = 0.0
 
 
 @dataclass(slots=True)
