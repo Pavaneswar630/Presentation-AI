@@ -168,16 +168,22 @@ For MediaPipe's Tasks API, download the [Pose Landmarker Lite model](https://sto
 
 ### Module 2: Offline FAISS HNSW RAG Pipeline (`rag_engine/`)
 
-The RAG engine indexes 1,000 speech coaching transcripts into an approximate nearest neighbor graph using **FAISS HNSW ($M=16$)** with 1024-dimensional normalized dense embeddings.
+The RAG engine indexes 1,000 speech coaching transcripts (`combined_1000`, 1,040 chunks) and supports lexical (`BM25`), hash-control, and dense `FAISS HNSW` ($M=16$) retrieval.
 
-* **Chunking Strategy:** 256 tokens per chunk with 32 tokens overlap, preserving document metadata (`speaker`, `topic`, `keywords`, `chunk_id`).
-* **Graph Parameters:** $M = 16$ bidirectional edges, $efConstruction = 64$, $efSearch = 32$.
-* **Embeddings:** `BAAI/bge-large-en-v1.5` dense vectors (L2-normalized to equate inner product with cosine similarity). If `sentence-transformers` or the model fails to load, `BGEEmbedder` logs `EMBEDDING_BACKEND=hash_fallback` explicitly and refuses to label fallback runs as `bge-large-en`.
-* **Passage-Grounded Evaluation:** Evaluated via `scripts/eval_retrieval.py` against `eval/corpus.jsonl` + `eval/retrieval_eval.jsonl` (46 paraphrased queries: 40 in-scope with exact `doc_id`/`chunk_id`, 2 ambiguous, 4 out-of-scope). Previous domain-overlap `Hit Rate@3` claims (`0.850`) were retracted because domain matching let `hash_fallback` mask poor passage recall.
-  * **BM25 (`none_lexical`, `combined_1000`):** Passage Recall@3 = **0.900**, MRR@3 = **0.817** (p50 = 2.40 ms, p95 = 3.35 ms)
-  * **Hash fallback (`EMBEDDING_BACKEND=hash_fallback`, `combined_1000`):** Passage Recall@3 = **0.225**, MRR@3 = **0.150** vs diagnostic Domain Hit@3 = **0.600** (+0.375 inflation)
-  * **FAISS HNSW (`M=16`, `BAAI/bge-large-en-v1.5`, `efSearch` 32/64/128):** **Not yet measured in this environment** (`numpy`/`faiss-cpu`/`sentence-transformers` unavailable). Run `python scripts/eval_retrieval.py --require-bge` in a full ML environment to populate real `bge-large-en` metrics; see [docs/rag_benchmark.md](docs/rag_benchmark.md).
+- **Chunking Strategy:** 256 tokens per chunk with 32 tokens overlap, preserving document metadata (`speaker`, `topic`, `keywords`, `chunk_id`).
+- **Graph Parameters:** $M = 16$ bidirectional edges, $efConstruction = 64$, $efSearch \in \{32, 64, 128\}$.
+- **Embeddings:** `BAAI/bge-large-en-v1.5` dense vectors (L2-normalized). If `sentence-transformers` or the model fails to load, `BGEEmbedder` logs `EMBEDDING_BACKEND=hash_fallback` explicitly and refuses to label fallback runs as `bge-large-en`.
+- **Passage-Grounded Evaluation (`scripts/eval_retrieval.py`):** Evaluated on 46 queries (40 in-scope, 2 ambiguous, 4 out-of-scope). Previous domain-overlap `Hit Rate@3` claims (`0.850`) were retracted.
 
+| Variant | EMBEDDING_BACKEND | INDEX_BACKEND | efSearch | Recall@1 | Recall@3 | MRR@3 | Domain Hit@3 | OOS max top-1 | p50 (ms) | p95 (ms) |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| BM25 (Okapi) | `none_lexical` | `bm25_inverted` | — | 0.750 | 0.900 | 0.817 | 0.925 | 13.878 | 3.39 | 4.39 |
+| Hash fallback (control) | `hash_fallback` | `faiss_hnsw` | — | 0.025 | 0.025 | 0.025 | 0.300 | 0.085 | 0.31 | 0.41 |
+| FAISS HNSW M=16 (`bge-large-en-v1.5`) | `sentence_transformers` | `faiss_hnsw` | 32 | 0.350 | 0.350 | 0.350 | 0.675 | 0.545 | 312.45 | 332.22 |
+| FAISS HNSW M=16 (`bge-large-en-v1.5`) | `sentence_transformers` | `faiss_hnsw` | 64 | 0.575 | 0.575 | 0.575 | 0.750 | 0.545 | 312.54 | 333.75 |
+| FAISS HNSW M=16 (`bge-large-en-v1.5`) | `sentence_transformers` | `faiss_hnsw` | 128 | 0.775 | 0.775 | 0.775 | 0.875 | 0.545 | 308.49 | 331.20 |
+
+- **Key Takeaways:** Okapi BM25 outperformed dense `bge-large-en-v1.5` on both Recall@3 (`0.900` vs `0.775` at `efSearch=128`) and CPU latency (`3.39 ms` vs `308.49 ms` p50, dominated by encoder inference). However, `bge-large-en` produced tighter, bounded out-of-scope similarity (`mean=0.5238`, `max=0.5447` vs BM25 `mean=11.1487`, `max=13.8776`). Both retrievers scored `0.0` hit@3 on the 2 ambiguous queries (`q41`, `q42`).
 ---
 
 ### Module 3: Post-Session PyTorch Analytics Engine (`analytics/`)
