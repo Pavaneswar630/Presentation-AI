@@ -154,3 +154,45 @@ def test_rag_evaluation_harness_hit_rate_sla():
     assert report["sla_achieved"] is True
     assert report["mrr_at_3"] > 0.70
     assert report["average_latency_ms"] < 25.0
+
+
+def test_grounded_ingestion_indexes_jsonl_with_metadata():
+    from rag_engine.ingest import GroundedSlideIngestion
+
+    ingestion = GroundedSlideIngestion()
+    count = ingestion.index_paths(["eval/corpus.jsonl"])
+    assert count >= 40
+    assert ingestion.chunks
+    assert all(chunk.metadata.get("doc_id") for chunk in ingestion.chunks)
+    lexical = ingestion.lexical_search("grounded stance and knees", top_k=3)
+    hybrid = ingestion.hybrid_search("grounded stance and knees", top_k=3)
+    assert lexical
+    assert hybrid
+
+
+def test_grounded_coach_graph_scores_and_routes_answer():
+    from rag_engine.ingest import GroundedSlideIngestion
+    from rag_engine.qa_coach_graph import build_qa_coach_graph
+
+    ingestion = GroundedSlideIngestion()
+    ingestion.index_paths(["eval/corpus.jsonl"])
+    graph = build_qa_coach_graph(ingestion)
+    started = graph.invoke({
+        "slides_index": ingestion,
+        "question": "How should a presenter establish a grounded stance?",
+        "user_answer": "",
+        "follow_up_count": 0,
+        "history": [],
+    })
+    assert started["question"]
+    assert started["retrieved_chunks"]
+
+    scored = graph.invoke({
+        "slides_index": ingestion,
+        "question": started["question"],
+        "user_answer": "Plant both feet shoulder-width apart, keep the knees unlocked, and root the stance.",
+        "follow_up_count": 0,
+        "history": started["history"],
+    })
+    assert 0.0 <= float(scored["score"]) <= 100.0
+    assert scored["feedback"]

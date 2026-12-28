@@ -174,6 +174,14 @@ class GenerateQuestionsRequest(BaseModel):
     focus_area: Optional[str] = Field(default=None, description="Specific topic to drill questions on")
 
 
+class CoachStartRequest(BaseModel):
+    topic: Optional[str] = Field(default=None, description="Slide topic or section to coach")
+
+
+class CoachAnswerRequest(BaseModel):
+    user_answer: str = Field(min_length=1)
+
+
 @router.post("/sessions/{session_id}/generate-questions")
 async def generate_questions_route(
     session_id: str,
@@ -194,3 +202,40 @@ async def generate_questions_route(
             detail=f"Session {session_id} not found."
         )
     return result.to_dict()
+
+
+@router.post("/sessions/{session_id}/coach/start")
+async def start_grounded_coach(
+    session_id: str,
+    req: CoachStartRequest,
+    manager: SessionManager = Depends(get_session_manager),
+):
+    result = manager.start_coach_for_session(session_id, req.topic)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    return {
+        "session_id": session_id,
+        "question": result.get("question"),
+        "retrieved_chunks": result.get("retrieved_chunks", []),
+        "follow_up_count": result.get("follow_up_count", 0),
+    }
+
+
+@router.post("/sessions/{session_id}/coach/answer")
+async def submit_grounded_coach_answer(
+    session_id: str,
+    req: CoachAnswerRequest,
+    manager: SessionManager = Depends(get_session_manager),
+):
+    result = manager.submit_coach_answer(session_id, req.user_answer)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    return {
+        "session_id": session_id,
+        "question": result.get("question"),
+        "score": result.get("score"),
+        "feedback": result.get("feedback"),
+        "next_action": result.get("next_action", "advance"),
+        "retrieved_chunks": result.get("retrieved_chunks", []),
+        "history": result.get("history", []),
+    }

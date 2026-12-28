@@ -13,6 +13,13 @@ pydantic-settings>=2.2.0
 # Vector Database & RAG
 faiss-cpu>=1.8.0
 sentence-transformers>=2.5.0
+langgraph>=0.2.0
+langchain-core>=0.3.0
+qdrant-client>=1.11.0
+chromadb>=0.5.0
+pypdf>=5.0.0
+python-pptx>=1.0.0
+python-docx>=1.1.0
 
 # Analytics, Math & Tensors
 numpy>=1.26.0

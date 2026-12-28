@@ -14,6 +14,8 @@ from analytics.models import TelemetryPoint, PostSessionReport
 from analytics.speech_analytics import SpokenWordToken
 from analytics.session_aggregator import SessionDataAggregator
 from rag_engine.retriever import CoachingRetriever
+from rag_engine.ingest import GroundedSlideIngestion
+from rag_engine.qa_coach_graph import build_qa_coach_graph
 from rag_engine.question_generator import (
     LLMQuestionGenerator,
     QuestionGenerationResult,
@@ -38,6 +40,8 @@ class SessionState:
     spoken_tokens: List[SpokenWordToken] = field(default_factory=list)
     report: Optional[PostSessionReport] = None
     lock: threading.Lock = field(default_factory=threading.Lock)
+    coach_graph: Optional[Any] = None
+    coach_state: Dict[str, Any] = field(default_factory=dict)
 
 
 class SessionManager:
@@ -50,6 +54,12 @@ class SessionManager:
         self.question_generator = LLMQuestionGenerator(indexer=indexer, retriever=retriever)
         self._sessions: Dict[str, SessionState] = {}
         self._global_lock = threading.Lock()
+        self.slide_ingestion = GroundedSlideIngestion()
+        try:
+            self.slide_ingestion.index_paths(["eval/corpus.jsonl"])
+        except Exception as exc:
+            logger.warning("Grounded slide index unavailable: %s", exc)
+        self.coach_graph = build_qa_coach_graph(self.slide_ingestion)
 
     def create_session(
         self,
@@ -193,3 +203,32 @@ class SessionManager:
                 recent_text = f"Presentation topic: {state.title}."
 
         return self.question_generator.generate_live_probe(recent_text)
+
+    def start_coach_for_session(self, session_id: str, topic: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        state = self.get_session(session_id)
+        if not state:
+            return None
+        with state.lock:
+            coach_state = {
+                "slides_index": self.slide_ingestion,
+                "question": topic or f"What is the central point of {state.title}?",
+                "user_answer": "",
+                "follow_up_count": 0,
+                "history": [],
+            }
+            result = self.coach_graph.invoke(coach_state)
+            state.coach_state = dict(result)
+            state.coach_graph = self.coach_graph
+        return dict(result)
+
+    def submit_coach_answer(self, session_id: str, user_answer: str) -> Optional[Dict[str, Any]]:
+        state = self.get_session(session_id)
+        if not state:
+            return None
+        with state.lock:
+            coach_state = dict(state.coach_state)
+            coach_state["slides_index"] = self.slide_ingestion
+            coach_state["user_answer"] = user_answer
+            result = self.coach_graph.invoke(coach_state)
+            state.coach_state = dict(result)
+        return dict(result)

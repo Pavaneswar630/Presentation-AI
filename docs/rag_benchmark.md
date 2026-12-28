@@ -5,9 +5,23 @@
 > [!IMPORTANT]
 > Previous revisions of this report cited **domain-level overlap** metrics (`Hit Rate@3 = 0.850 / 0.998`) under the label `bge-large-en`, even when `sentence-transformers` fell back silently to deterministic hash vectors (`EMBEDDING_BACKEND=hash_fallback`). Those numbers have been retracted because matching any document from the same coaching domain allowed a hash fallback to mask poor passage-level retrieval.
 
+### Measured Grounded Run (2026-12-28)
+
+Running `python eval/run_retrieval_eval.py --corpus-mode eval_only --ef-search 32` loaded the real `eval/corpus.jsonl` passages and measured:
+
+| Variant | Recall@3 | MRR@3 | Chunk-1 R@3 | p50 |
+| :--- | ---: | ---: | ---: | ---: |
+| BM25 | 0.950 | 0.829 | 3/4 | 0.13 ms |
+| Hash fallback control | 0.350 | 0.200 | 1/4 | 0.23 ms |
+| Hybrid RRF (BM25 + hash control) | 0.825 | 0.613 | 3/4 | 0.35 ms |
+| FAISS HNSW + BGE-large-en | 0.975 | 0.933 | 4/4 | 265.71 ms |
+| Hybrid RRF (BM25 + BGE-large-en) | 0.975 | 0.925 | 4/4 | 264.90 ms |
+
+These are real model measurements on this machine. The dense p50 is first-load/model-runtime dependent; it is not a latency guarantee.
+
 The benchmark has been rebuilt around:
 1. A passage-grounded evaluation set: [`eval/corpus.jsonl`](../eval/corpus.jsonl) (36 unique presentation coaching documents chunked into **40 passages** at 256/32 tokens, including 4 multi-chunk docs) and [`eval/retrieval_eval.jsonl`](../eval/retrieval_eval.jsonl) (**46 paraphrased queries**: 40 in-scope including 4 `chunk_1`-specific targets, 2 ambiguous, and 4 out-of-scope).
-2. A 3-variant comparison runner: [`scripts/eval_retrieval.py`](../scripts/eval_retrieval.py) comparing **BM25 (Okapi)**, **`hash_fallback`** (explicit control), and **FAISS HNSW (`M=16`, `BAAI/bge-large-en-v1.5`, L2-normalized)** across `efSearch` values `{32, 64, 128}`.
+2. A comparison runner: [`scripts/eval_retrieval.py`](../scripts/eval_retrieval.py) comparing **BM25 (Okapi)**, **`hash_fallback`** (explicit control), reciprocal-rank-fusion **hybrid retrieval**, and **FAISS HNSW (`M=16`, `BAAI/bge-large-en-v1.5`, L2-normalized)** across `efSearch` values `{32, 64, 128}`.
 3. Strict backend provenance: if `sentence-transformers` / `bge-large-en` fails to load, the engine logs `EMBEDDING_BACKEND=hash_fallback` explicitly and refuses to label fallback runs as `bge-large-en` or mark the retrieval SLA as met.
 
 ---
@@ -18,7 +32,7 @@ Corpus: 40 unique grounded chunks from `eval/corpus.jsonl` + 1,000 distractor ch
 
 Command:
 ```bash
-python scripts/eval_retrieval.py --corpus-mode combined_1000 --ef-search 32 64 128
+python eval/run_retrieval_eval.py --corpus-mode combined_1000 --ef-search 32 64 128
 ```
 
 | Variant | `EMBEDDING_BACKEND` | `INDEX_BACKEND` | `efSearch` | Recall@1 | Recall@3 | MRR@3 | Chunk-1 R@3 | Domain Hit@3 (diag) | OOS max top-1 | p50 (ms) | p95 (ms) |

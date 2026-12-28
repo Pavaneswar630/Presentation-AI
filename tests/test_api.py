@@ -91,6 +91,31 @@ def test_session_lifecycle_rest_api(client: TestClient):
     assert "radar_dimensions" in report_data
 
 
+def test_grounded_coach_rest_api(client: TestClient):
+    start_res = client.post(
+        "/api/v1/sessions/start",
+        json={"presentation_title": "Grounded Stance Review"},
+    )
+    assert start_res.status_code == 201
+    session_id = start_res.json()["session_id"]
+
+    coach_res = client.post(
+        f"/api/v1/sessions/{session_id}/coach/start",
+        json={"topic": "How should a presenter establish a grounded stance?"},
+    )
+    assert coach_res.status_code == 200
+    assert coach_res.json()["question"]
+    assert coach_res.json()["retrieved_chunks"]
+
+    answer_res = client.post(
+        f"/api/v1/sessions/{session_id}/coach/answer",
+        json={"user_answer": "Plant both feet shoulder-width apart and keep the knees unlocked."},
+    )
+    assert answer_res.status_code == 200
+    assert "score" in answer_res.json()
+    assert "feedback" in answer_res.json()
+
+
 def test_websocket_handshake_and_streaming(client: TestClient):
     """Verify WebSocket connection, connection_ack, heartbeat, and frame processing."""
     session_id = "sess_ws_test"

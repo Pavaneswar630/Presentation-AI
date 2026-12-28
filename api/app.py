@@ -21,15 +21,20 @@ async def lifespan(app: FastAPI):
     """Initializes shared RAG knowledge base and session manager during startup."""
     logger.info("Initializing Presentation AI backend subsystems...")
 
-    # 1. Initialize RAG Engine with 1,000 Coaching Transcripts
-    corpus, _ = TranscriptCorpusGenerator.generate_corpus(count=1000)
-    chunker = TranscriptChunker(chunk_size=256, chunk_overlap=32)
-    indexer = FAISSHNSWIndexer(dimension=1024, m=16, ef_construction=64, ef_search=32)
+    # 1. Prefer real slide/note data from the grounded eval corpus.
+    from rag_engine.ingest import GroundedSlideIngestion
+    grounded = GroundedSlideIngestion(chunk_size=256, chunk_overlap=32)
+    try:
+        grounded.index_paths(["eval/corpus.jsonl"])
+    except Exception as exc:
+        logger.warning("No grounded corpus found; using generated fallback: %s", exc)
+        corpus, _ = TranscriptCorpusGenerator.generate_corpus(count=1000)
+        chunker = TranscriptChunker(chunk_size=256, chunk_overlap=32)
+        indexer = FAISSHNSWIndexer(dimension=1024, m=16, ef_construction=64, ef_search=32)
+        indexer.add_chunks(chunker.chunk_corpus(corpus))
+        grounded.indexer = indexer
 
-    chunks = chunker.chunk_corpus(corpus)
-    indexer.add_chunks(chunks)
-
-    retriever = CoachingRetriever(indexer=indexer)
+    retriever = CoachingRetriever(indexer=grounded.indexer)
 
     # 2. Initialize SessionManager and inject globally into API routes
     session_manager = SessionManager(retriever=retriever)

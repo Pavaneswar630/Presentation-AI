@@ -10,6 +10,8 @@ from .question_generator import (
     TranscriptSegmentAnalyzer,
     LLMQuestionGenerator
 )
+from .ingest import GroundedSlideIngestion, BM25Index
+from .qa_coach_graph import build_qa_coach_graph
 
 __all__ = [
     "TranscriptChunk",
@@ -27,5 +29,8 @@ __all__ = [
     "LiveProbePrompt",
     "QuestionGenerationResult",
     "TranscriptSegmentAnalyzer",
-    "LLMQuestionGenerator"
+    "LLMQuestionGenerator",
+    "GroundedSlideIngestion",
+    "BM25Index",
+    "build_qa_coach_graph"
 ]

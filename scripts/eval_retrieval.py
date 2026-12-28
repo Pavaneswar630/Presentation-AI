@@ -317,6 +317,34 @@ class HashFallbackRetriever:
         return [(self.chunks[idx], float(score)) for score, idx in scores[:top_k]]
 
 
+class HybridRRFRetriever:
+    """Reciprocal-rank-fusion hybrid of BM25 and the selected dense retriever."""
+
+    def __init__(
+        self,
+        lexical_retriever: BM25Retriever,
+        dense_retriever: Any,
+        rrf_k: int = 60,
+    ):
+        self.lexical_retriever = lexical_retriever
+        self.dense_retriever = dense_retriever
+        self.rrf_k = rrf_k
+
+    def search(self, query: str, top_k: int = 3) -> List[Tuple[Any, float]]:
+        lexical = self.lexical_retriever.search(query, top_k * 2)
+        dense = self.dense_retriever.search(query, top_k * 2)
+        scores: Dict[str, float] = {}
+        chunks: Dict[str, Any] = {}
+        for rank, (chunk, _score) in enumerate(lexical, start=1):
+            scores[chunk.chunk_id] = scores.get(chunk.chunk_id, 0.0) + 1.0 / (self.rrf_k + rank)
+            chunks[chunk.chunk_id] = chunk
+        for rank, (chunk, _score) in enumerate(dense, start=1):
+            scores[chunk.chunk_id] = scores.get(chunk.chunk_id, 0.0) + 1.0 / (self.rrf_k + rank)
+            chunks[chunk.chunk_id] = chunk
+        ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)[:top_k]
+        return [(chunks[chunk_id], score) for chunk_id, score in ranked]
+
+
 # ---------------------------------------------------------------------------
 # Evaluation helpers
 # ---------------------------------------------------------------------------
@@ -569,6 +597,21 @@ def main() -> int:
     )
     results.append(hash_report)
 
+    hybrid_hash = HybridRRFRetriever(bm25, hash_ret)
+    hybrid_hash_report = evaluate_retriever(
+        label="Hybrid RRF (BM25 + hash control)",
+        search_fn=hybrid_hash.search,
+        queries=queries,
+        embedding_backend="hybrid_bm25_hash_fallback",
+        effective_model_label="hybrid_hash_fallback",
+        index_backend="bm25_rrf_fallback_bruteforce",
+        is_fallback=True,
+        total_chunks=len(chunks),
+        top_k=args.top_k,
+        fallback_reason="explicit_control_baseline",
+    )
+    results.append(hybrid_hash_report)
+
     # 3. FAISS HNSW (M=16, bge-large-en, L2-normalized) with efSearch sweep
     bge_failure_reason: Optional[str] = None
     if np is None:
@@ -627,6 +670,22 @@ def main() -> int:
                     fallback_reason=indexer.embedder.fallback_reason,
                 )
                 results.append(report)
+                hybrid = HybridRRFRetriever(bm25, indexer)
+                hybrid_report = evaluate_retriever(
+                    label=f"Hybrid RRF (BM25 + {args.model})",
+                    search_fn=hybrid.search,
+                    queries=queries,
+                    embedding_backend=f"hybrid_bm25_{indexer.embedding_backend}",
+                    effective_model_label=f"hybrid_{indexer.effective_model_label}",
+                    index_backend=f"bm25_rrf_{indexer.index_backend}",
+                    is_fallback=indexer.is_fallback,
+                    total_chunks=len(chunks),
+                    hnsw_m=16,
+                    ef_search=ef,
+                    top_k=args.top_k,
+                    fallback_reason=indexer.embedder.fallback_reason,
+                )
+                results.append(hybrid_report)
         except Exception as exc:
             logger.warning(
                 "EMBEDDING_BACKEND=hash_fallback (failed to load %s / faiss: %s; "

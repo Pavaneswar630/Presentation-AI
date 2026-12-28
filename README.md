@@ -6,9 +6,29 @@
 [![FAISS](https://img.shields.io/badge/FAISS-HNSW_M=16-blue.svg?style=flat)](https://github.com/facebookresearch/faiss)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.2+-EE4C2C.svg?style=flat&logo=pytorch)](https://pytorch.org)
 [![Latency Budget](https://img.shields.io/badge/Latency_Budget-22ms_target-blue.svg?style=flat)](#latency-budget)
-[![Tests](https://img.shields.io/badge/Tests-22%2F22_Passed-brightgreen.svg?style=flat)](#automated-test-results)
+[![LangGraph](https://img.shields.io/badge/LangGraph-Stateful_QA-7B61FF.svg?style=flat)](#module-5-interactive-qa-and-live-probes)
+[![Tests](https://img.shields.io/badge/Tests-RAG_API_QA-brightgreen.svg?style=flat)](#automated-test-results)
 
-**Presentation AI** is an enterprise-grade, asynchronous AI coaching system that delivers real-time body language and vocal delivery feedback during live presentations. It integrates a low-latency dual-threaded computer vision pipeline, an offline FAISS HNSW vector database over 1,000 coaching transcripts, a PyTorch/NumPy post-session analytics engine, interactive audience Q&A and live probing, a FastAPI/WebSocket server, and a cyber-dark web dashboard.
+**Presentation AI** is an asynchronous AI coaching system for live presentation delivery and slide-grounded interview practice. It combines real-time MediaPipe pose tracking, speech analytics, metadata-preserving document ingestion, BM25/dense/hybrid retrieval, a LangGraph Q&A coach, and a PyTorch/NumPy post-session analytics report.
+
+## Grounded Q&A Coach
+
+Presentation and notes are ingested as metadata-preserving chunks (`doc_id`, `section`, `chunk_id`). The coaching loop uses LangGraph when `langgraph` is installed and retains a dependency-free fallback otherwise. Lexical, dense, and reciprocal-rank-fusion hybrid retrieval can be benchmarked against the real grounded JSONL corpus.
+
+```bash
+python eval/run_retrieval_eval.py --corpus-mode eval_only
+python eval/run_retrieval_eval.py --require-bge --json-out eval/results.json
+python eval/run_judge_eval.py
+```
+
+Human calibration is recorded in `eval/qa_human_labels.jsonl`. The judge report only counts rows with both a human score and an LLM score, and it reports exact and 4-band agreement plus disagreements.
+
+REST coaching endpoints:
+
+```text
+POST /api/v1/sessions/{session_id}/coach/start
+POST /api/v1/sessions/{session_id}/coach/answer
+```
 
 ---
 
@@ -168,22 +188,36 @@ For MediaPipe's Tasks API, download the [Pose Landmarker Lite model](https://sto
 
 ### Module 2: Offline FAISS HNSW RAG Pipeline (`rag_engine/`)
 
-The RAG engine indexes 1,000 speech coaching transcripts (`combined_1000`, 1,040 chunks) and supports lexical (`BM25`), hash-control, and dense `FAISS HNSW` ($M=16$) retrieval.
+The RAG engine ingests slides and notes, creates metadata-preserving chunks, and provides lexical, dense, and reciprocal-rank-fusion hybrid retrieval.
 
-- **Chunking Strategy:** 256 tokens per chunk with 32 tokens overlap, preserving document metadata (`speaker`, `topic`, `keywords`, `chunk_id`).
-- **Graph Parameters:** $M = 16$ bidirectional edges, $efConstruction = 64$, $efSearch \in \{32, 64, 128\}$.
-- **Embeddings:** `BAAI/bge-large-en-v1.5` dense vectors (L2-normalized). If `sentence-transformers` or the model fails to load, `BGEEmbedder` logs `EMBEDDING_BACKEND=hash_fallback` explicitly and refuses to label fallback runs as `bge-large-en`.
-- **Passage-Grounded Evaluation (`scripts/eval_retrieval.py`):** Evaluated on 46 queries (40 in-scope, 2 ambiguous, 4 out-of-scope). Previous domain-overlap `Hit Rate@3` claims (`0.850`) were retracted.
+* **Grounded ingestion:** [`rag_engine/ingest.py`](rag_engine/ingest.py) loads PDF, PPTX, DOCX, Markdown, text, and JSONL inputs. Each chunk preserves `doc_id`, `section`, `chunk_id`, source, and document metadata.
+* **Lexical index:** Dependency-free Okapi BM25 for reproducible lexical baselines.
+* **Dense index:** **FAISS HNSW (`M=16`)** with 1024-dimensional normalized `BAAI/bge-large-en-v1.5` embeddings.
+* **Hybrid index:** Reciprocal-rank fusion combines BM25 and dense rankings.
+* **Chunking Strategy:** 256 tokens per chunk with 32 tokens overlap.
+* **Graph Parameters:** $M = 16$ bidirectional edges, $efConstruction = 64$, with `efSearch` values of `32`, `64`, or `128` swept by the benchmark.
+* **Embeddings:** `BAAI/bge-large-en-v1.5` dense vectors (L2-normalized to equate inner product with cosine similarity). If `sentence-transformers` or the model fails to load, `BGEEmbedder` logs `EMBEDDING_BACKEND=hash_fallback` explicitly and refuses to label fallback runs as `bge-large-en`.
+* **Passage-Grounded Evaluation:** Evaluated via [`eval/run_retrieval_eval.py`](eval/run_retrieval_eval.py) against `eval/corpus.jsonl` and `eval/retrieval_eval.jsonl` (46 queries: 40 exact-passage in-scope queries, 2 ambiguous queries, and 4 out-of-scope queries).
 
-| Variant | EMBEDDING_BACKEND | INDEX_BACKEND | efSearch | Recall@1 | Recall@3 | MRR@3 | Domain Hit@3 | OOS max top-1 | p50 (ms) | p95 (ms) |
-| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| BM25 (Okapi) | `none_lexical` | `bm25_inverted` | — | 0.750 | 0.900 | 0.817 | 0.925 | 13.878 | 3.39 | 4.39 |
-| Hash fallback (control) | `hash_fallback` | `faiss_hnsw` | — | 0.025 | 0.025 | 0.025 | 0.300 | 0.085 | 0.31 | 0.41 |
-| FAISS HNSW M=16 (`bge-large-en-v1.5`) | `sentence_transformers` | `faiss_hnsw` | 32 | 0.350 | 0.350 | 0.350 | 0.675 | 0.545 | 312.45 | 332.22 |
-| FAISS HNSW M=16 (`bge-large-en-v1.5`) | `sentence_transformers` | `faiss_hnsw` | 64 | 0.575 | 0.575 | 0.575 | 0.750 | 0.545 | 312.54 | 333.75 |
-| FAISS HNSW M=16 (`bge-large-en-v1.5`) | `sentence_transformers` | `faiss_hnsw` | 128 | 0.775 | 0.775 | 0.775 | 0.875 | 0.545 | 308.49 | 331.20 |
+Run the benchmark with:
 
-- **Key Takeaways:** Okapi BM25 outperformed dense `bge-large-en-v1.5` on both Recall@3 (`0.900` vs `0.775` at `efSearch=128`) and CPU latency (`3.39 ms` vs `308.49 ms` p50, dominated by encoder inference). However, `bge-large-en` produced tighter, bounded out-of-scope similarity (`mean=0.5238`, `max=0.5447` vs BM25 `mean=11.1487`, `max=13.8776`). Both retrievers scored `0.0` hit@3 on the 2 ambiguous queries (`q41`, `q42`).
+```bash
+python eval/run_retrieval_eval.py --corpus-mode eval_only
+python eval/run_retrieval_eval.py --require-bge --json-out eval/results.json
+```
+
+**Measured grounded run (`efSearch=32`, 2026-12-28):**
+
+| Variant | Recall@3 | MRR@3 | Chunk-1 R@3 | p50 |
+| :--- | ---: | ---: | ---: | ---: |
+| BM25 | 0.950 | 0.829 | 3/4 | 0.13 ms |
+| Hash fallback control | 0.350 | 0.200 | 1/4 | 0.23 ms |
+| Hybrid RRF (BM25 + hash control) | 0.825 | 0.613 | 3/4 | 0.35 ms |
+| FAISS HNSW + BGE-large-en | 0.975 | 0.933 | 4/4 | 265.71 ms |
+| Hybrid RRF (BM25 + BGE-large-en) | 0.975 | 0.925 | 4/4 | 264.90 ms |
+
+These measurements match [`docs/rag_benchmark.md`](docs/rag_benchmark.md). Dense p50 latency is runtime/model dependent and is not a latency guarantee.
+
 ---
 
 ### Module 3: Post-Session PyTorch Analytics Engine (`analytics/`)
@@ -220,10 +254,18 @@ $$S_{posture} = 100 \cdot \exp\left( - \left[ \alpha \sigma^2_\theta + \beta \si
 
 ### Module 5: Interactive Q&A and Live Probes
 
-The question generator analyzes transcript text or timestamped speech tokens to identify key topics, claims, and quantifiable metrics. It searches the FAISS HNSW index for relevant coaching context, then generates targeted evaluator questions with a rationale and suggested answer strategy.
+The question generator analyzes transcript text or timestamped speech tokens to identify key topics, claims, and quantifiable metrics. It searches retrieved presentation context, then generates targeted evaluator questions with a rationale and suggested answer strategy.
+
+The grounded coach adds a stateful [`LangGraph` loop](rag_engine/qa_coach_graph.py) with these state fields:
+
+* `slides_index`, `question`, `user_answer`, `retrieved_chunks`, `score`
+* `feedback`, `follow_up_count`, and `history`
+
+The graph retrieves grounded context, asks a focused question, scores the answer for factual grounding, completeness, and clarity, then routes weak answers to a follow-up or advances to the next topic.
 
 * **Targeted questions:** Request 1–10 questions (3 by default) at foundational, probing, or challenging difficulty. Categories include Critical Thinking, Clarification, Feasibility, and Business Impact.
 * **Live probes:** A WebSocket request generates an immediate prompt based on speech from the last 30 seconds, such as asking for the baseline behind a cited metric.
+* **Grounded coaching:** `POST /api/v1/sessions/{session_id}/coach/start` starts a slide-grounded loop; `POST /api/v1/sessions/{session_id}/coach/answer` returns a score, feedback, retrieved evidence, and the next action.
 * **Response delivery:** Question generation currently returns a completed JSON response over REST; live probes are discrete WebSocket events. The backend does not currently expose SSE or token-by-token generation.
 * **Provider options:** Set `GEMINI_API_KEY` or `OPENAI_API_KEY` to use an LLM. `PRES_AI_LLM_PROVIDER`, `PRES_AI_LLM_MODEL`, and `PRES_AI_LLM_BASE_URL` optionally configure the provider, model, and OpenAI-compatible endpoint. With no key, generation uses the built-in offline heuristic and does not require network access.
 * **Resilience:** External requests are asynchronous and retried for transient failures; unavailable or unsuccessful providers fall back to offline generation.
@@ -293,6 +335,8 @@ The following HUD values are illustrative UI copy, not a measured webcam result.
 
 After a session, use **Generate Audience Questions** in the report to create three practice questions from the session transcript by default. Each card displays the question category, why an evaluator might ask it, and a recommended answer strategy. Live practice is also available in the HUD with **Ask me a live question**; the question is based on speech from the last 30 seconds and appears in the live-probe panel. The REST endpoint also accepts `question_count`, `difficulty`, and `focus_area`.
 
+For slide-grounded coaching, use the new `/coach/start` and `/coach/answer` endpoints. The coach is backed by `eval/corpus.jsonl` until a real uploaded corpus is configured.
+
 ---
 
 ## Charts & Visual Graphs
@@ -328,7 +372,7 @@ Layer 0 (Base Graph):    (Doc 012) <-> (Doc 095) <-> (Doc 412) <-> (Doc 841)
 
 ## Automated Test Results & Benchmarks
 
-The full test suite covers the video pipeline, RAG engine, analytics, APIs, and interactive question generation. All 22 tests passed:
+The test suite covers the video pipeline, RAG engine, grounded ingestion, LangGraph coaching, analytics, APIs, and interactive question generation. Run it locally to refresh the exact result count:
 
 ```bash
 python -m pytest tests -v
@@ -361,9 +405,7 @@ python -m pytest tests -v
 | 21 | `tests/test_question_generator.py` | `test_rest_generate_questions_endpoint` | Checks question generation endpoint, defaults, and validation | — | **PASSED** |
 | 22 | `tests/test_question_generator.py` | `test_websocket_request_live_probes` | Verifies recent speech drives the live-probe event | — | **PASSED** |
 
-```text
-======================== 22 passed, 1 warning in 3.66s ========================
-```
+The suite should be reported from the local run rather than copying a historical pass count. Test skips may occur when real hardware or an external BGE model is unavailable.
 
 ---
 
@@ -376,6 +418,8 @@ python -m pytest tests -v
 | `POST` | `/api/v1/sessions/{id}/stop` | Stop streaming & run PyTorch + RAG analytics | `200 OK` (`duration_seconds`, `report_url`) |
 | `GET` | `/api/v1/sessions/{id}/report` | Retrieve structured evaluation JSON | `200 OK` (`PostSessionReport`) |
 | `POST` | `/api/v1/sessions/{id}/generate-questions` | Generate transcript-aware audience questions (`question_count`, `difficulty`, optional `focus_area`) | `200 OK` (`QuestionGenerationResult`) |
+| `POST` | `/api/v1/sessions/{id}/coach/start` | Start the slide-grounded LangGraph coaching loop | `200 OK` (`question`, `retrieved_chunks`) |
+| `POST` | `/api/v1/sessions/{id}/coach/answer` | Score a user answer and route the next coaching action | `200 OK` (`score`, `feedback`, `history`) |
 | `GET` | `/api/v1/sessions/{id}/status` | Live session telemetry & FPS | `200 OK` (`pipeline_fps`, `uptime_seconds`) |
 | `GET` | `/api/v1/health` | System health & component readiness | `200 OK` (`status: "HEALTHY"`) |
 | `GET` | `/` | Serves the web dashboard UI | `200 OK` (HTML) |
@@ -461,6 +505,8 @@ presentation_ai/
 │   ├── chunker.py                     # 256-token chunker with 32-token overlap
 │   ├── indexer.py                     # FAISS HNSW M=16 indexer & BGE-large-en embeddings
 │   ├── retriever.py                   # CoachingRetriever for diagnostic defects
+│   ├── ingest.py                      # PDF/PPTX/DOCX/Markdown/JSONL ingestion
+│   ├── qa_coach_graph.py              # Stateful LangGraph Q&A coach
 │   ├── question_generator.py          # Transcript-aware Q&A and live-probe generation
 │   ├── corpus_generator.py            # 1,000 transcript corpus generator with queries
 │   └── evaluation.py                  # Evaluation harness (Hit Rate@3 >= 0.82)
@@ -484,6 +530,13 @@ presentation_ai/
 │   └── benchmark_pose_webcam.py       # Real webcam FPS and latency measurement
 ├── reports/
 │   └── sample_session_report.json     # Validated sample output JSON
+├── eval/
+│   ├── corpus.jsonl                   # Grounded slide/notes passages
+│   ├── retrieval_eval.jsonl           # Passage-grounded retrieval queries
+│   ├── qa_dataset.jsonl               # Grounded Q&A questions and reference points
+│   ├── qa_human_labels.jsonl          # Hand-scoring calibration templates
+│   ├── run_retrieval_eval.py          # BM25/dense/hybrid one-command benchmark
+│   └── run_judge_eval.py              # Human/LLM agreement and disagreement report
 ├── docs/
 │   ├── architecture.md                # System design & ASCII data-flow diagrams
 │   ├── api_spec.md                    # REST API & WebSocket specifications
@@ -491,10 +544,10 @@ presentation_ai/
 │   └── rag_benchmark.md               # RAG evaluation benchmark report
 └── tests/
     ├── __init__.py
-    ├── test_video_pipeline.py         # Video pipeline tests (4/4 passing)
-    ├── test_rag_engine.py             # RAG engine tests (4/4 passing)
-    ├── test_analytics.py              # Analytics engine tests (4/4 passing)
-    ├── test_api.py                    # REST & WebSocket integration tests (4/4 passing)
+    ├── test_video_pipeline.py         # Video pipeline tests
+    ├── test_rag_engine.py             # RAG and grounded coach tests
+    ├── test_analytics.py              # Analytics engine tests
+    ├── test_api.py                    # REST, LangGraph, and WebSocket integration tests
     └── test_question_generator.py     # Transcript, RAG, provider, REST & WS Q&A tests
 ```
 
@@ -510,12 +563,22 @@ pip install -r requirements.txt
 ```
 
 ### 2. Execute Automated Tests
-Run the complete 22-test suite:
+Run the test suite:
 ```bash
 python -m pytest tests -v
 ```
 
-### 3. Launch the Server & Web Dashboard
+### 3. Benchmark Retrieval and Judge Calibration
+
+```bash
+python eval/run_retrieval_eval.py --corpus-mode eval_only
+python eval/run_retrieval_eval.py --require-bge --json-out eval/results.json
+python eval/run_judge_eval.py
+```
+
+The judge report compares exact and 4-band agreement only for rows containing both human and LLM scores. The supplied human-label file is a calibration template and must be hand-scored before it is used as evidence.
+
+### 4. Launch the Server & Web Dashboard
 Start the FastAPI server:
 ```bash
 python -m uvicorn api.app:app --host 0.0.0.0 --port 8000 --reload
