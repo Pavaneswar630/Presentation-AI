@@ -1,5 +1,48 @@
-.vscode/
+# Byte-compiled / virtual environments
 __pycache__/
 *.py[cod]
-.venv-bench/
+*$py.class
 .venv/
+.venv-bench/
+venv/
+env/
+
+# Test & coverage caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# RAG indexes, eval runs & large media
+eval/runs/
+eval/results/
+eval/*.csv
+*.faiss
+*.index
+qdrant_storage/
+chroma_db/
+reports/*.mp4
+video_pipeline/recordings/
+*.mp4
+*.avi
+*.mov
+*.wav
+
+# IDE & OS files
+.vscode/*
+!.vscode/settings.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs & build outputs
+*.log
+dist/
+build/
