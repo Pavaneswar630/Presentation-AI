@@ -15,9 +15,16 @@
     radarChart: null,
     timeSeriesChart: null,
     recognition: null,
+    recognitionRestartTimerId: null,
+    recognitionStopResolver: null,
+    recognitionRestartAllowed: true,
+    recognitionRestartDelayMs: 300,
+    isStopping: false,
+    recognizedTranscript: '',
     totalFillers: 0,
     totalWords: 0
   };
+  const fillerPattern = /\b(?:you know|sort of|kind of|i mean|so yeah|um|uh|er|erm|ah|hmm|huh|like|basically|actually|right)\b/gi;
 
   // DOM Elements
   const el = {
@@ -122,6 +129,15 @@
       if (!res.ok) throw new Error(`Server returned status ${res.status}`);
       const data = await res.json();
       state.sessionId = data.session_id;
+      state.isStopping = false;
+      state.recognizedTranscript = '';
+      state.totalWords = 0;
+      state.totalFillers = 0;
+      el.transcriptBox.textContent = 'Listening for speech...';
+      el.hudFillerCount.textContent = '0';
+      el.hudFillerRatio.textContent = '0.0% ratio';
+      el.hudWpmVal.textContent = '0 WPM';
+      el.barWpm.style.width = '0%';
 
       // Start Camera / Simulated Feed
       if (el.chkSimulated.checked) {
@@ -131,11 +147,13 @@
       }
 
       // Initialize WebSocket connection
-      initWebSocket(data.session_id);
+      await initWebSocket(data.session_id);
 
       // Start Speech Recognition (STT) if enabled
       if (el.chkAudioStt.checked) {
         initSpeechRecognition();
+      } else {
+        el.transcriptBox.textContent = 'Speech recognition is off for this session.';
       }
 
       // Start 30 FPS Frame Capture Loop
@@ -155,6 +173,7 @@
     } catch (err) {
       console.error('Session start error:', err);
       alert(`Could not start coaching session: ${err.message}`);
+      state.isActive = false;
       el.btnStart.disabled = false;
       el.statusPill.textContent = 'Status: Start Error';
     }
@@ -169,17 +188,16 @@
     try {
       el.statusPill.textContent = 'Status: Analyzing via PyTorch & FAISS...';
       el.btnStop.disabled = true;
+      state.isStopping = true;
 
       // Halt capture, recognition and streaming
       clearInterval(state.frameIntervalId);
       clearInterval(state.timerIntervalId);
-      if (state.recognition) state.recognition.stop();
+      await stopSpeechRecognition();
       if (state.mediaStream) {
         state.mediaStream.getTracks().forEach(t => t.stop());
       }
-      if (state.ws) {
-        state.ws.close();
-      }
+      await closeWebSocketAndWait();
 
       // REST API: POST /api/v1/sessions/{id}/stop
       const stopRes = await fetch(`/api/v1/sessions/${state.sessionId}/stop`, {
@@ -197,6 +215,7 @@
       switchTab('report');
 
       state.isActive = false;
+      state.isStopping = false;
       el.btnStart.disabled = false;
       el.btnStart.classList.remove('opacity-50', 'cursor-not-allowed');
       el.statusPill.textContent = 'Status: Session Completed';
@@ -204,6 +223,7 @@
 
     } catch (err) {
       console.error('Session stop error:', err);
+      state.isStopping = false;
       alert(`Error analyzing session: ${err.message}`);
     }
   }
@@ -266,30 +286,95 @@
   function initWebSocket(sessionId) {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${window.location.host}/ws/v1/session/${sessionId}`;
-    state.ws = new WebSocket(wsUrl);
+    return new Promise((resolve, reject) => {
+      let opened = false;
+      state.ws = new WebSocket(wsUrl);
 
-    state.ws.onopen = () => {
-      console.log('WebSocket connection established:', wsUrl);
-    };
+      state.ws.onopen = () => {
+        opened = true;
+        console.log('WebSocket connection established:', wsUrl);
+        resolve();
+      };
 
-    state.ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.event === 'live_metrics') {
-          handleLiveMetrics(msg);
-        } else if (msg.event === 'coaching_alert') {
-          handleCoachingAlert(msg);
-        } else if (msg.event === 'live_probe_question') {
-          handleLiveProbe(msg.probe);
+      state.ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.event === 'live_metrics') {
+            handleLiveMetrics(msg);
+          } else if (msg.event === 'coaching_alert') {
+            handleCoachingAlert(msg);
+          } else if (msg.event === 'live_probe_question') {
+            handleLiveProbe(msg.probe);
+          }
+        } catch (e) {
+          console.warn('Malformed WS message:', e);
         }
-      } catch (e) {
-        console.warn('Malformed WS message:', e);
-      }
-    };
+      };
 
-    state.ws.onerror = (err) => {
-      console.error('WebSocket Error:', err);
-    };
+      state.ws.onerror = (err) => {
+        console.error('WebSocket Error:', err);
+        if (!opened) reject(new Error('Could not connect to the speech streaming server.'));
+      };
+
+      state.ws.onclose = () => {
+        if (!opened) reject(new Error('Speech streaming connection closed before it was ready.'));
+        else if (state.isActive && !state.isStopping) {
+          el.transcriptBox.textContent = 'Speech connection lost. Recognized words may not be saved.';
+        }
+      };
+    });
+  }
+
+  function closeWebSocketAndWait() {
+    const ws = state.ws;
+    if (!ws || ws.readyState === WebSocket.CLOSED) return Promise.resolve();
+
+    return new Promise((resolve) => {
+      const timeoutId = setTimeout(resolve, 2000);
+      ws.addEventListener('close', () => {
+        clearTimeout(timeoutId);
+        resolve();
+      }, { once: true });
+      ws.close();
+    });
+  }
+
+  function stopSpeechRecognition() {
+    const recognition = state.recognition;
+    if (!recognition) return Promise.resolve();
+
+    if (state.recognitionRestartTimerId !== null) {
+      clearTimeout(state.recognitionRestartTimerId);
+      state.recognitionRestartTimerId = null;
+    }
+
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutId);
+        state.recognitionStopResolver = null;
+        resolve();
+      };
+      const timeoutId = setTimeout(() => {
+        console.warn('Speech recognition did not finish before timeout; continuing session analysis.');
+        finish();
+      }, 2000);
+
+      state.recognitionStopResolver = finish;
+      try {
+        recognition.stop();
+      } catch (err) {
+        if (err.name === 'InvalidStateError') {
+          finish();
+        } else {
+          clearTimeout(timeoutId);
+          state.recognitionStopResolver = null;
+          reject(err);
+        }
+      }
+    });
   }
 
   function requestLiveProbe() {
@@ -342,6 +427,7 @@
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       console.warn('SpeechRecognition API not supported in this browser.');
+      el.transcriptBox.textContent = 'Speech recognition is not supported here. Try Chrome or Edge.';
       return;
     }
 
@@ -349,48 +435,87 @@
     recognition.continuous = true;
     recognition.interimResults = false;
     recognition.lang = 'en-US';
+    state.recognitionRestartAllowed = true;
+    state.recognitionRestartDelayMs = 300;
+    state.recognition = recognition;
 
-    recognition.onresult = (event) => {
-      const lastIdx = event.results.length - 1;
-      const transcript = event.results[lastIdx][0].transcript.trim();
-      const words = transcript.split(/\s+/);
-
-      state.totalWords += words.length;
-
-      // Filler word matching
-      const fillers = ['um', 'uh', 'like', 'actually', 'basically'];
-      for (const w of words) {
-        if (fillers.includes(w.toLowerCase())) {
-          state.totalFillers++;
-        }
-        // Send word token to backend over WebSocket
-        if (state.ws && state.ws.readyState === WebSocket.OPEN) {
-          state.ws.send(JSON.stringify({
-            type: 'audio_packet',
-            word: w
-          }));
-        }
-      }
-
-      // Update Live UI
-      el.hudFillerCount.textContent = state.totalFillers;
-      const ratio = state.totalWords > 0 ? ((state.totalFillers / state.totalWords) * 100).toFixed(1) : '0.0';
-      el.hudFillerRatio.textContent = `${ratio}% ratio`;
-
-      // Live WPM calculation
-      const mins = Math.max(state.sessionSeconds / 60.0, 0.05);
-      const curWpm = Math.round(state.totalWords / mins);
-      el.hudWpmVal.textContent = `${curWpm} WPM`;
-      el.barWpm.style.width = `${Math.min(100, (curWpm / 200) * 100)}%`;
-
-      // Append to live speech box
-      el.transcriptBox.innerHTML += ` <span class="text-white">${transcript}</span>`;
-      el.transcriptBox.scrollTop = el.transcriptBox.scrollHeight;
+    recognition.onstart = () => {
+      el.transcriptBox.textContent = 'Listening for speech...';
     };
 
-    recognition.onerror = (e) => console.warn('STT Error:', e);
+    recognition.onresult = (event) => {
+      const firstResult = Number.isInteger(event.resultIndex) ? event.resultIndex : event.results.length - 1;
+      for (let index = firstResult; index < event.results.length; index++) {
+        const result = event.results[index];
+        if (!result.isFinal) continue;
+
+        const transcript = result[0].transcript.trim();
+        if (!transcript) continue;
+        const words = transcript.split(/\s+/);
+        state.totalWords += words.length;
+        state.recognizedTranscript = `${state.recognizedTranscript} ${transcript}`.trim();
+        state.totalFillers = (state.recognizedTranscript.match(fillerPattern) || []).length;
+
+        for (const word of words) {
+          if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+            state.ws.send(JSON.stringify({ type: 'audio_packet', word }));
+          }
+        }
+
+        // Update Live UI
+        el.hudFillerCount.textContent = state.totalFillers;
+        const ratio = state.totalWords > 0 ? ((state.totalFillers / state.totalWords) * 100).toFixed(1) : '0.0';
+        el.hudFillerRatio.textContent = `${ratio}% ratio`;
+
+        // Live WPM calculation
+        const mins = Math.max(state.sessionSeconds / 60.0, 0.05);
+        const curWpm = Math.round(state.totalWords / mins);
+        el.hudWpmVal.textContent = `${curWpm} WPM`;
+        el.barWpm.style.width = `${Math.min(100, (curWpm / 200) * 100)}%`;
+
+        // Append recognized text as text, not markup.
+        el.transcriptBox.append(document.createTextNode(` ${transcript}`));
+        el.transcriptBox.scrollTop = el.transcriptBox.scrollHeight;
+      }
+    };
+
+    recognition.onerror = (event) => {
+      console.warn('STT Error:', event);
+      const messages = {
+        'not-allowed': 'Microphone access is blocked. Allow microphone permission and restart STT.',
+        'service-not-allowed': 'Speech recognition is blocked by the browser.',
+        'audio-capture': 'No microphone was available for speech recognition.',
+        'network': 'Speech recognition connection failed; retrying.',
+        'no-speech': 'No speech detected yet; continuing to listen.'
+      };
+      el.transcriptBox.textContent = messages[event.error] || `Speech recognition error: ${event.error}.`;
+      state.recognitionRestartDelayMs = event.error === 'network' ? 1500 : 300;
+      if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(event.error)) {
+        state.recognitionRestartAllowed = false;
+      }
+    };
+
+    recognition.onend = () => {
+      if (state.recognitionStopResolver) {
+        state.recognitionStopResolver();
+        return;
+      }
+      if (!state.isActive || state.isStopping || !state.recognitionRestartAllowed) return;
+
+      el.transcriptBox.textContent = 'Speech recognition paused; reconnecting...';
+      state.recognitionRestartTimerId = setTimeout(() => {
+        state.recognitionRestartTimerId = null;
+        if (!state.isActive || state.isStopping || !state.recognitionRestartAllowed) return;
+        try {
+          recognition.start();
+        } catch (err) {
+          console.warn('Could not restart speech recognition:', err);
+          el.transcriptBox.textContent = 'Speech recognition stopped. Check microphone permission and restart the session.';
+        }
+      }, state.recognitionRestartDelayMs);
+    };
+
     recognition.start();
-    state.recognition = recognition;
   }
 
   /**

@@ -1,0 +1,1126 @@
+{
+  "corpus_mode": "eval_only",
+  "corpus_path": "eval\\corpus.jsonl",
+  "eval_path": "eval\\retrieval_eval.jsonl",
+  "total_chunks": 40,
+  "results": [
+    {
+      "label": "BM25 (Okapi)",
+      "embedding_backend": "none_lexical",
+      "effective_model_label": "bm25_okapi",
+      "index_backend": "bm25_inverted",
+      "is_fallback": false,
+      "fallback_reason": null,
+      "total_chunks": 40,
+      "hnsw_m": null,
+      "ef_search": null,
+      "in_scope_count": 40,
+      "recall_at_1": 0.725,
+      "recall_at_3": 0.95,
+      "mrr_at_3": 0.8292,
+      "domain_hit_rate_at_3": 0.95,
+      "chunk_1_recall_at_3": 0.75,
+      "chunk_1_hits": "3/4",
+      "p50_latency_ms": 0.126,
+      "p95_latency_ms": 0.196,
+      "mean_latency_ms": 0.132,
+      "ambiguous_hit_at_3": 0.5,
+      "ambiguous_details": [
+        {
+          "query_id": "q41",
+          "query": "How does breathing properly help when I'm nervous during a talk?",
+          "matched_acceptable": [],
+          "top_results": [
+            {
+              "chunk_id": "coach_024_chunk_0",
+              "topic": "Hand Gestures, Micro-Movements & Kinetic Jitter",
+              "score": 7.065
+            },
+            {
+              "chunk_id": "coach_021_chunk_1",
+              "topic": "Hand Gestures, Micro-Movements & Kinetic Jitter",
+              "score": 4.569
+            },
+            {
+              "chunk_id": "coach_002_chunk_1",
+              "topic": "Upper Torso Alignment & Spine Posture",
+              "score": 4.5475
+            }
+          ]
+        },
+        {
+          "query_id": "q42",
+          "query": "What should I do with silence when transitioning through a tough part of a presentation?",
+          "matched_acceptable": [
+            "coach_008_chunk_0"
+          ],
+          "top_results": [
+            {
+              "chunk_id": "coach_036_chunk_0",
+              "topic": "Stage Presence & Audience Connection",
+              "score": 6.4581
+            },
+            {
+              "chunk_id": "coach_008_chunk_0",
+              "topic": "Cadence, Pacing & Deliberate Pausing",
+              "score": 4.2645
+            },
+            {
+              "chunk_id": "coach_017_chunk_0",
+              "topic": "Eliminating Verbal Fillers & Speech Disfluencies",
+              "score": 3.6812
+            }
+          ]
+        }
+      ],
+      "oos_mean_top1_score": 5.9389,
+      "oos_max_top1_score": 8.0858,
+      "oos_details": [
+        {
+          "query_id": "q43",
+          "query": "How do I configure a Kubernetes readiness probe so pods stop getting restarted during slow JVM warmups?",
+          "top_results": [
+            {
+              "chunk_id": "coach_034_chunk_0",
+              "topic": "Stage Presence & Audience Connection",
+              "score": 8.0858
+            },
+            {
+              "chunk_id": "coach_007_chunk_0",
+              "topic": "Cadence, Pacing & Deliberate Pausing",
+              "score": 3.8861
+            },
+            {
+              "chunk_id": "coach_016_chunk_0",
+              "topic": "Eliminating Verbal Fillers & Speech Disfluencies",
+              "score": 3.0221
+            }
+          ]
+        },
+        {
+          "query_id": "q44",
+          "query": "What hydration ratio and oven steam trick prevent a gummy crumb when baking sourdough at 6,000 feet elevation?",
+          "top_results": [
+            {
+              "chunk_id": "coach_001_chunk_0",
+              "topic": "Upper Torso Alignment & Spine Posture",
+              "score": 4.9387
+            },
+            {
+              "chunk_id": "coach_030_chunk_0",
+              "topic": "Vocal Pitch Modulation & Verbal Clarity",
+              "score": 4.2403
+            },
+            {
+              "chunk_id": "coach_016_chunk_0",
+              "topic": "Eliminating Verbal Fillers & Speech Disfluencies",
+              "score": 3.0221
+            }
+          ]
+        },
+        {
+          "query_id": "q45",
+          "query": "How do I diagnose a slow leak coming from the slip-joint nut under a bathroom sink P-trap?",
+          "top_results": [
+            {
+              "chunk_id": "coach_007_chunk_0",
+              "topic": "Cadence, Pacing & Deliberate Pausing",
+              "score": 3.9454
+            },
+            {
+              "chunk_id": "coach_013_chunk_0",
+              "topic": "Eliminating Verbal Fillers & Speech Disfluencies",
+              "score": 3.565
+            },
+            {
+              "chunk_id": "coach_023_chunk_0",
+              "topic": "Hand Gestures, Micro-Movements & Kinetic Jitter",
+              "score": 3.4275
+            }
+          ]
+        },
+        {
+          "query_id": "q46",
+          "query": "Can I claim home office depreciation on Schedule C if I switched from sole proprietorship to an S-Corp mid-year?",
+          "top_results": [
+            {
+              "chunk_id": "coach_005_chunk_0",
+              "topic": "Upper Torso Alignment & Spine Posture",
+              "score": 6.7856
+            },
+            {
+              "chunk_id": "coach_013_chunk_1",
+              "topic": "Eliminating Verbal Fillers & Speech Disfluencies",
+              "score": 2.2963
+            },
+            {
+              "chunk_id": "coach_021_chunk_0",
+              "topic": "Hand Gestures, Micro-Movements & Kinetic Jitter",
+              "score": 2.0296
+            }
+          ]
+        }
+      ],
+      "in_scope_misses": [
+        {
+          "query_id": "q07",
+          "expected_chunk_id": "coach_006_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_028_chunk_0",
+              "score": 9.8404
+            },
+            {
+              "chunk_id": "coach_010_chunk_0",
+              "score": 6.727
+            },
+            {
+              "chunk_id": "coach_022_chunk_0",
+              "score": 6.6993
+            }
+          ]
+        },
+        {
+          "query_id": "q16",
+          "expected_chunk_id": "coach_013_chunk_1",
+          "top_results": [
+            {
+              "chunk_id": "coach_011_chunk_0",
+              "score": 8.3994
+            },
+            {
+              "chunk_id": "coach_031_chunk_0",
+              "score": 8.1973
+            },
+            {
+              "chunk_id": "coach_036_chunk_0",
+              "score": 5.0837
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Hash fallback (control)",
+      "embedding_backend": "hash_fallback",
+      "effective_model_label": "hash_fallback",
+      "index_backend": "fallback_bruteforce",
+      "is_fallback": true,
+      "fallback_reason": "explicit_control_baseline",
+      "total_chunks": 40,
+      "hnsw_m": null,
+      "ef_search": null,
+      "in_scope_count": 40,
+      "recall_at_1": 0.1,
+      "recall_at_3": 0.35,
+      "mrr_at_3": 0.2,
+      "domain_hit_rate_at_3": 0.625,
+      "chunk_1_recall_at_3": 0.25,
+      "chunk_1_hits": "1/4",
+      "p50_latency_ms": 0.225,
+      "p95_latency_ms": 0.392,
+      "mean_latency_ms": 0.246,
+      "ambiguous_hit_at_3": 1.0,
+      "ambiguous_details": [
+        {
+          "query_id": "q41",
+          "query": "How does breathing properly help when I'm nervous during a talk?",
+          "matched_acceptable": [
+            "coach_004_chunk_0"
+          ],
+          "top_results": [
+            {
+              "chunk_id": "coach_020_chunk_0",
+              "topic": "Hand Gestures, Micro-Movements & Kinetic Jitter",
+              "score": 0.0891
+            },
+            {
+              "chunk_id": "coach_004_chunk_0",
+              "topic": "Upper Torso Alignment & Spine Posture",
+              "score": 0.0788
+            },
+            {
+              "chunk_id": "coach_009_chunk_0",
+              "topic": "Cadence, Pacing & Deliberate Pausing",
+              "score": 0.0697
+            }
+          ]
+        },
+        {
+          "query_id": "q42",
+          "query": "What should I do with silence when transitioning through a tough part of a presentation?",
+          "matched_acceptable": [
+            "coach_010_chunk_0"
+          ],
+          "top_results": [
+            {
+              "chunk_id": "coach_007_chunk_1",
+              "topic": "Cadence, Pacing & Deliberate Pausing",
+              "score": 0.0807
+            },
+            {
+              "chunk_id": "coach_010_chunk_0",
+              "topic": "Cadence, Pacing & Deliberate Pausing",
+              "score": 0.0742
+            },
+            {
+              "chunk_id": "coach_002_chunk_0",
+              "topic": "Upper Torso Alignment & Spine Posture",
+              "score": 0.0707
+            }
+          ]
+        }
+      ],
+      "oos_mean_top1_score": 0.0754,
+      "oos_max_top1_score": 0.0837,
+      "oos_details": [
+        {
+          "query_id": "q43",
+          "query": "How do I configure a Kubernetes readiness probe so pods stop getting restarted during slow JVM warmups?",
+          "top_results": [
+            {
+              "chunk_id": "coach_009_chunk_0",
+              "topic": "Cadence, Pacing & Deliberate Pausing",
+              "score": 0.0837
+            },
+            {
+              "chunk_id": "coach_025_chunk_0",
+              "topic": "Vocal Pitch Modulation & Verbal Clarity",
+              "score": 0.0746
+            },
+            {
+              "chunk_id": "coach_034_chunk_0",
+              "topic": "Stage Presence & Audience Connection",
+              "score": 0.0629
+            }
+          ]
+        },
+        {
+          "query_id": "q44",
+          "query": "What hydration ratio and oven steam trick prevent a gummy crumb when baking sourdough at 6,000 feet elevation?",
+          "top_results": [
+            {
+              "chunk_id": "coach_001_chunk_0",
+              "topic": "Upper Torso Alignment & Spine Posture",
+              "score": 0.0706
+            },
+            {
+              "chunk_id": "coach_019_chunk_0",
+              "topic": "Hand Gestures, Micro-Movements & Kinetic Jitter",
+              "score": 0.0437
+            },
+            {
+              "chunk_id": "coach_027_chunk_0",
+              "topic": "Vocal Pitch Modulation & Verbal Clarity",
+              "score": 0.039
+            }
+          ]
+        },
+        {
+          "query_id": "q45",
+          "query": "How do I diagnose a slow leak coming from the slip-joint nut under a bathroom sink P-trap?",
+          "top_results": [
+            {
+              "chunk_id": "coach_033_chunk_0",
+              "topic": "Stage Presence & Audience Connection",
+              "score": 0.0772
+            },
+            {
+              "chunk_id": "coach_026_chunk_0",
+              "topic": "Vocal Pitch Modulation & Verbal Clarity",
+              "score": 0.0674
+            },
+            {
+              "chunk_id": "coach_021_chunk_0",
+              "topic": "Hand Gestures, Micro-Movements & Kinetic Jitter",
+              "score": 0.0582
+            }
+          ]
+        },
+        {
+          "query_id": "q46",
+          "query": "Can I claim home office depreciation on Schedule C if I switched from sole proprietorship to an S-Corp mid-year?",
+          "top_results": [
+            {
+              "chunk_id": "coach_012_chunk_0",
+              "topic": "Cadence, Pacing & Deliberate Pausing",
+              "score": 0.0699
+            },
+            {
+              "chunk_id": "coach_016_chunk_0",
+              "topic": "Eliminating Verbal Fillers & Speech Disfluencies",
+              "score": 0.0663
+            },
+            {
+              "chunk_id": "coach_010_chunk_0",
+              "topic": "Cadence, Pacing & Deliberate Pausing",
+              "score": 0.0649
+            }
+          ]
+        }
+      ],
+      "in_scope_misses": [
+        {
+          "query_id": "q01",
+          "expected_chunk_id": "coach_001_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_013_chunk_1",
+              "score": 0.1085
+            },
+            {
+              "chunk_id": "coach_026_chunk_0",
+              "score": 0.0792
+            },
+            {
+              "chunk_id": "coach_007_chunk_0",
+              "score": 0.0563
+            }
+          ]
+        },
+        {
+          "query_id": "q03",
+          "expected_chunk_id": "coach_002_chunk_1",
+          "top_results": [
+            {
+              "chunk_id": "coach_006_chunk_0",
+              "score": 0.1005
+            },
+            {
+              "chunk_id": "coach_002_chunk_0",
+              "score": 0.0835
+            },
+            {
+              "chunk_id": "coach_003_chunk_0",
+              "score": 0.0708
+            }
+          ]
+        },
+        {
+          "query_id": "q05",
+          "expected_chunk_id": "coach_004_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_001_chunk_0",
+              "score": 0.0815
+            },
+            {
+              "chunk_id": "coach_006_chunk_0",
+              "score": 0.0783
+            },
+            {
+              "chunk_id": "coach_031_chunk_0",
+              "score": 0.0722
+            }
+          ]
+        },
+        {
+          "query_id": "q06",
+          "expected_chunk_id": "coach_005_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_034_chunk_0",
+              "score": 0.0877
+            },
+            {
+              "chunk_id": "coach_016_chunk_0",
+              "score": 0.0684
+            },
+            {
+              "chunk_id": "coach_017_chunk_0",
+              "score": 0.0677
+            }
+          ]
+        },
+        {
+          "query_id": "q07",
+          "expected_chunk_id": "coach_006_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_028_chunk_0",
+              "score": 0.072
+            },
+            {
+              "chunk_id": "coach_003_chunk_0",
+              "score": 0.0704
+            },
+            {
+              "chunk_id": "coach_013_chunk_0",
+              "score": 0.0632
+            }
+          ]
+        },
+        {
+          "query_id": "q12",
+          "expected_chunk_id": "coach_010_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_004_chunk_0",
+              "score": 0.0855
+            },
+            {
+              "chunk_id": "coach_024_chunk_0",
+              "score": 0.0838
+            },
+            {
+              "chunk_id": "coach_036_chunk_0",
+              "score": 0.0673
+            }
+          ]
+        },
+        {
+          "query_id": "q13",
+          "expected_chunk_id": "coach_011_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_029_chunk_0",
+              "score": 0.0499
+            },
+            {
+              "chunk_id": "coach_023_chunk_0",
+              "score": 0.0445
+            },
+            {
+              "chunk_id": "coach_020_chunk_0",
+              "score": 0.044
+            }
+          ]
+        },
+        {
+          "query_id": "q16",
+          "expected_chunk_id": "coach_013_chunk_1",
+          "top_results": [
+            {
+              "chunk_id": "coach_030_chunk_0",
+              "score": 0.0966
+            },
+            {
+              "chunk_id": "coach_009_chunk_0",
+              "score": 0.0926
+            },
+            {
+              "chunk_id": "coach_031_chunk_0",
+              "score": 0.0833
+            }
+          ]
+        },
+        {
+          "query_id": "q18",
+          "expected_chunk_id": "coach_015_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_012_chunk_0",
+              "score": 0.0698
+            },
+            {
+              "chunk_id": "coach_013_chunk_0",
+              "score": 0.0646
+            },
+            {
+              "chunk_id": "coach_020_chunk_0",
+              "score": 0.0571
+            }
+          ]
+        },
+        {
+          "query_id": "q19",
+          "expected_chunk_id": "coach_016_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_024_chunk_0",
+              "score": 0.0928
+            },
+            {
+              "chunk_id": "coach_035_chunk_0",
+              "score": 0.0804
+            },
+            {
+              "chunk_id": "coach_018_chunk_0",
+              "score": 0.0714
+            }
+          ]
+        },
+        {
+          "query_id": "q20",
+          "expected_chunk_id": "coach_017_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_013_chunk_0",
+              "score": 0.0872
+            },
+            {
+              "chunk_id": "coach_008_chunk_0",
+              "score": 0.0662
+            },
+            {
+              "chunk_id": "coach_002_chunk_1",
+              "score": 0.0644
+            }
+          ]
+        },
+        {
+          "query_id": "q21",
+          "expected_chunk_id": "coach_018_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_019_chunk_0",
+              "score": 0.0644
+            },
+            {
+              "chunk_id": "coach_024_chunk_0",
+              "score": 0.0597
+            },
+            {
+              "chunk_id": "coach_006_chunk_0",
+              "score": 0.0563
+            }
+          ]
+        },
+        {
+          "query_id": "q22",
+          "expected_chunk_id": "coach_019_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_035_chunk_0",
+              "score": 0.033
+            },
+            {
+              "chunk_id": "coach_002_chunk_1",
+              "score": 0.0263
+            },
+            {
+              "chunk_id": "coach_033_chunk_0",
+              "score": 0.0212
+            }
+          ]
+        },
+        {
+          "query_id": "q23",
+          "expected_chunk_id": "coach_020_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_014_chunk_0",
+              "score": 0.0943
+            },
+            {
+              "chunk_id": "coach_013_chunk_0",
+              "score": 0.0838
+            },
+            {
+              "chunk_id": "coach_018_chunk_0",
+              "score": 0.0803
+            }
+          ]
+        },
+        {
+          "query_id": "q25",
+          "expected_chunk_id": "coach_021_chunk_1",
+          "top_results": [
+            {
+              "chunk_id": "coach_033_chunk_0",
+              "score": 0.0882
+            },
+            {
+              "chunk_id": "coach_023_chunk_0",
+              "score": 0.0666
+            },
+            {
+              "chunk_id": "coach_006_chunk_0",
+              "score": 0.0517
+            }
+          ]
+        },
+        {
+          "query_id": "q26",
+          "expected_chunk_id": "coach_022_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_002_chunk_1",
+              "score": 0.0747
+            },
+            {
+              "chunk_id": "coach_028_chunk_0",
+              "score": 0.0672
+            },
+            {
+              "chunk_id": "coach_011_chunk_0",
+              "score": 0.0636
+            }
+          ]
+        },
+        {
+          "query_id": "q27",
+          "expected_chunk_id": "coach_023_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_029_chunk_0",
+              "score": 0.1223
+            },
+            {
+              "chunk_id": "coach_004_chunk_0",
+              "score": 0.0817
+            },
+            {
+              "chunk_id": "coach_001_chunk_0",
+              "score": 0.0759
+            }
+          ]
+        },
+        {
+          "query_id": "q28",
+          "expected_chunk_id": "coach_024_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_025_chunk_0",
+              "score": 0.0698
+            },
+            {
+              "chunk_id": "coach_035_chunk_0",
+              "score": 0.0607
+            },
+            {
+              "chunk_id": "coach_020_chunk_0",
+              "score": 0.0575
+            }
+          ]
+        },
+        {
+          "query_id": "q29",
+          "expected_chunk_id": "coach_025_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_024_chunk_0",
+              "score": 0.0831
+            },
+            {
+              "chunk_id": "coach_020_chunk_0",
+              "score": 0.0557
+            },
+            {
+              "chunk_id": "coach_016_chunk_0",
+              "score": 0.054
+            }
+          ]
+        },
+        {
+          "query_id": "q31",
+          "expected_chunk_id": "coach_027_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_036_chunk_0",
+              "score": 0.0605
+            },
+            {
+              "chunk_id": "coach_031_chunk_0",
+              "score": 0.0533
+            },
+            {
+              "chunk_id": "coach_033_chunk_0",
+              "score": 0.052
+            }
+          ]
+        },
+        {
+          "query_id": "q32",
+          "expected_chunk_id": "coach_028_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_030_chunk_0",
+              "score": 0.091
+            },
+            {
+              "chunk_id": "coach_004_chunk_0",
+              "score": 0.0797
+            },
+            {
+              "chunk_id": "coach_002_chunk_1",
+              "score": 0.0643
+            }
+          ]
+        },
+        {
+          "query_id": "q33",
+          "expected_chunk_id": "coach_029_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_026_chunk_0",
+              "score": 0.0748
+            },
+            {
+              "chunk_id": "coach_023_chunk_0",
+              "score": 0.0732
+            },
+            {
+              "chunk_id": "coach_016_chunk_0",
+              "score": 0.073
+            }
+          ]
+        },
+        {
+          "query_id": "q34",
+          "expected_chunk_id": "coach_030_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_013_chunk_1",
+              "score": 0.0845
+            },
+            {
+              "chunk_id": "coach_014_chunk_0",
+              "score": 0.0777
+            },
+            {
+              "chunk_id": "coach_003_chunk_0",
+              "score": 0.0684
+            }
+          ]
+        },
+        {
+          "query_id": "q35",
+          "expected_chunk_id": "coach_031_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_021_chunk_0",
+              "score": 0.0874
+            },
+            {
+              "chunk_id": "coach_004_chunk_0",
+              "score": 0.0704
+            },
+            {
+              "chunk_id": "coach_032_chunk_0",
+              "score": 0.0689
+            }
+          ]
+        },
+        {
+          "query_id": "q36",
+          "expected_chunk_id": "coach_032_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_025_chunk_0",
+              "score": 0.0822
+            },
+            {
+              "chunk_id": "coach_014_chunk_0",
+              "score": 0.0721
+            },
+            {
+              "chunk_id": "coach_007_chunk_0",
+              "score": 0.0621
+            }
+          ]
+        },
+        {
+          "query_id": "q37",
+          "expected_chunk_id": "coach_033_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_017_chunk_0",
+              "score": 0.072
+            },
+            {
+              "chunk_id": "coach_004_chunk_0",
+              "score": 0.0661
+            },
+            {
+              "chunk_id": "coach_015_chunk_0",
+              "score": 0.0631
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Hybrid RRF (BM25 + hash control)",
+      "embedding_backend": "hybrid_bm25_hash_fallback",
+      "effective_model_label": "hybrid_hash_fallback",
+      "index_backend": "bm25_rrf_fallback_bruteforce",
+      "is_fallback": true,
+      "fallback_reason": "explicit_control_baseline",
+      "total_chunks": 40,
+      "hnsw_m": null,
+      "ef_search": null,
+      "in_scope_count": 40,
+      "recall_at_1": 0.45,
+      "recall_at_3": 0.825,
+      "mrr_at_3": 0.6125,
+      "domain_hit_rate_at_3": 0.925,
+      "chunk_1_recall_at_3": 0.75,
+      "chunk_1_hits": "3/4",
+      "p50_latency_ms": 0.596,
+      "p95_latency_ms": 0.792,
+      "mean_latency_ms": 0.573,
+      "ambiguous_hit_at_3": 0.0,
+      "ambiguous_details": [
+        {
+          "query_id": "q41",
+          "query": "How does breathing properly help when I'm nervous during a talk?",
+          "matched_acceptable": [],
+          "top_results": [
+            {
+              "chunk_id": "coach_002_chunk_0",
+              "topic": "Upper Torso Alignment & Spine Posture",
+              "score": 0.0312
+            },
+            {
+              "chunk_id": "coach_024_chunk_0",
+              "topic": "Hand Gestures, Micro-Movements & Kinetic Jitter",
+              "score": 0.0164
+            },
+            {
+              "chunk_id": "coach_020_chunk_0",
+              "topic": "Hand Gestures, Micro-Movements & Kinetic Jitter",
+              "score": 0.0164
+            }
+          ]
+        },
+        {
+          "query_id": "q42",
+          "query": "What should I do with silence when transitioning through a tough part of a presentation?",
+          "matched_acceptable": [],
+          "top_results": [
+            {
+              "chunk_id": "coach_036_chunk_0",
+              "topic": "Stage Presence & Audience Connection",
+              "score": 0.0315
+            },
+            {
+              "chunk_id": "coach_035_chunk_0",
+              "topic": "Stage Presence & Audience Connection",
+              "score": 0.0308
+            },
+            {
+              "chunk_id": "coach_007_chunk_1",
+              "topic": "Cadence, Pacing & Deliberate Pausing",
+              "score": 0.0164
+            }
+          ]
+        }
+      ],
+      "oos_mean_top1_score": 0.0321,
+      "oos_max_top1_score": 0.0328,
+      "oos_details": [
+        {
+          "query_id": "q43",
+          "query": "How do I configure a Kubernetes readiness probe so pods stop getting restarted during slow JVM warmups?",
+          "top_results": [
+            {
+              "chunk_id": "coach_034_chunk_0",
+              "topic": "Stage Presence & Audience Connection",
+              "score": 0.0323
+            },
+            {
+              "chunk_id": "coach_009_chunk_0",
+              "topic": "Cadence, Pacing & Deliberate Pausing",
+              "score": 0.0318
+            },
+            {
+              "chunk_id": "coach_007_chunk_0",
+              "topic": "Cadence, Pacing & Deliberate Pausing",
+              "score": 0.0161
+            }
+          ]
+        },
+        {
+          "query_id": "q44",
+          "query": "What hydration ratio and oven steam trick prevent a gummy crumb when baking sourdough at 6,000 feet elevation?",
+          "top_results": [
+            {
+              "chunk_id": "coach_001_chunk_0",
+              "topic": "Upper Torso Alignment & Spine Posture",
+              "score": 0.0328
+            },
+            {
+              "chunk_id": "coach_019_chunk_0",
+              "topic": "Hand Gestures, Micro-Movements & Kinetic Jitter",
+              "score": 0.0313
+            },
+            {
+              "chunk_id": "coach_030_chunk_0",
+              "topic": "Vocal Pitch Modulation & Verbal Clarity",
+              "score": 0.0161
+            }
+          ]
+        },
+        {
+          "query_id": "q45",
+          "query": "How do I diagnose a slow leak coming from the slip-joint nut under a bathroom sink P-trap?",
+          "top_results": [
+            {
+              "chunk_id": "coach_013_chunk_0",
+              "topic": "Eliminating Verbal Fillers & Speech Disfluencies",
+              "score": 0.0313
+            },
+            {
+              "chunk_id": "coach_034_chunk_0",
+              "topic": "Stage Presence & Audience Connection",
+              "score": 0.031
+            },
+            {
+              "chunk_id": "coach_007_chunk_0",
+              "topic": "Cadence, Pacing & Deliberate Pausing",
+              "score": 0.0164
+            }
+          ]
+        },
+        {
+          "query_id": "q46",
+          "query": "Can I claim home office depreciation on Schedule C if I switched from sole proprietorship to an S-Corp mid-year?",
+          "top_results": [
+            {
+              "chunk_id": "coach_005_chunk_0",
+              "topic": "Upper Torso Alignment & Spine Posture",
+              "score": 0.032
+            },
+            {
+              "chunk_id": "coach_016_chunk_0",
+              "topic": "Eliminating Verbal Fillers & Speech Disfluencies",
+              "score": 0.0315
+            },
+            {
+              "chunk_id": "coach_010_chunk_0",
+              "topic": "Cadence, Pacing & Deliberate Pausing",
+              "score": 0.0315
+            }
+          ]
+        }
+      ],
+      "in_scope_misses": [
+        {
+          "query_id": "q05",
+          "expected_chunk_id": "coach_004_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_031_chunk_0",
+              "score": 0.0317
+            },
+            {
+              "chunk_id": "coach_006_chunk_0",
+              "score": 0.0313
+            },
+            {
+              "chunk_id": "coach_011_chunk_0",
+              "score": 0.0164
+            }
+          ]
+        },
+        {
+          "query_id": "q07",
+          "expected_chunk_id": "coach_006_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_028_chunk_0",
+              "score": 0.0328
+            },
+            {
+              "chunk_id": "coach_010_chunk_0",
+              "score": 0.0315
+            },
+            {
+              "chunk_id": "coach_003_chunk_0",
+              "score": 0.0315
+            }
+          ]
+        },
+        {
+          "query_id": "q12",
+          "expected_chunk_id": "coach_010_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_021_chunk_0",
+              "score": 0.0303
+            },
+            {
+              "chunk_id": "coach_031_chunk_0",
+              "score": 0.0164
+            },
+            {
+              "chunk_id": "coach_004_chunk_0",
+              "score": 0.0164
+            }
+          ]
+        },
+        {
+          "query_id": "q16",
+          "expected_chunk_id": "coach_013_chunk_1",
+          "top_results": [
+            {
+              "chunk_id": "coach_011_chunk_0",
+              "score": 0.032
+            },
+            {
+              "chunk_id": "coach_031_chunk_0",
+              "score": 0.032
+            },
+            {
+              "chunk_id": "coach_002_chunk_0",
+              "score": 0.0308
+            }
+          ]
+        },
+        {
+          "query_id": "q19",
+          "expected_chunk_id": "coach_016_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_032_chunk_0",
+              "score": 0.0315
+            },
+            {
+              "chunk_id": "coach_018_chunk_0",
+              "score": 0.0315
+            },
+            {
+              "chunk_id": "coach_017_chunk_0",
+              "score": 0.0303
+            }
+          ]
+        },
+        {
+          "query_id": "q26",
+          "expected_chunk_id": "coach_022_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_011_chunk_0",
+              "score": 0.0323
+            },
+            {
+              "chunk_id": "coach_028_chunk_0",
+              "score": 0.0313
+            },
+            {
+              "chunk_id": "coach_002_chunk_1",
+              "score": 0.0164
+            }
+          ]
+        },
+        {
+          "query_id": "q29",
+          "expected_chunk_id": "coach_025_chunk_0",
+          "top_results": [
+            {
+              "chunk_id": "coach_016_chunk_0",
+              "score": 0.031
+            },
+            {
+              "chunk_id": "coach_027_chunk_0",
+              "score": 0.031
+            },
+            {
+              "chunk_id": "coach_030_chunk_0",
+              "score": 0.0164
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "skipped": [
+    {
+      "label": "FAISS HNSW M=16 (BAAI/bge-large-en-v1.5) [NOT RUN: sentence_transformers_not_installed]",
+      "embedding_backend": "hash_fallback",
+      "index_backend": "fallback_bruteforce",
+      "reason": "sentence_transformers_not_installed"
+    }
+  ]
+}

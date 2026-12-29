@@ -275,6 +275,7 @@ The graph retrieves grounded context, asks a focused question, scores the answer
 ## Interactive Web UI Dashboard
 
 The built-in web dashboard is served directly by the backend at `http://localhost:8000`.
+Live transcription uses the browser Web Speech API and requires a supported browser and microphone permission. Recognition errors are shown in the live transcript panel; ending a session waits for the final transcript and websocket messages before generating its report.
 
 ### Live Coaching HUD Mode
 

@@ -170,29 +170,26 @@ def test_grounded_ingestion_indexes_jsonl_with_metadata():
     assert hybrid
 
 
-def test_grounded_coach_graph_scores_and_routes_answer():
+def test_grounded_coach_graph_pauses_and_caps_follow_ups():
+    from langgraph.types import Command
     from rag_engine.ingest import GroundedSlideIngestion
     from rag_engine.qa_coach_graph import build_qa_coach_graph
 
     ingestion = GroundedSlideIngestion()
     ingestion.index_paths(["eval/corpus.jsonl"])
     graph = build_qa_coach_graph(ingestion)
-    started = graph.invoke({
-        "slides_index": ingestion,
-        "question": "How should a presenter establish a grounded stance?",
-        "user_answer": "",
-        "follow_up_count": 0,
-        "history": [],
-    })
+    config = {"configurable": {"thread_id": "grounded-coach-test"}}
+    started = graph.invoke(
+        {"topic": "grounded stance", "follow_up_count": 0, "history": []}, config
+    )
     assert started["question"]
     assert started["retrieved_chunks"]
+    assert "score" not in started
+    assert "__interrupt__" in started
+    assert started["history"] == []
 
-    scored = graph.invoke({
-        "slides_index": ingestion,
-        "question": started["question"],
-        "user_answer": "Plant both feet shoulder-width apart, keep the knees unlocked, and root the stance.",
-        "follow_up_count": 0,
-        "history": started["history"],
-    })
-    assert 0.0 <= float(scored["score"]) <= 100.0
-    assert scored["feedback"]
+    for turn in range(1, 4):
+        result = graph.invoke(Command(resume="no idea"), config)
+        assert len(result["history"]) == turn
+    assert result["next_action"] == "advance"
+    assert not graph.get_state(config).next

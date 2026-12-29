@@ -72,6 +72,20 @@ def test_speech_cadence_and_filler_frequency():
     assert results["pacing_score"] > 85.0
 
 
+def test_speech_filler_variants_and_punctuation():
+    engine = SpeechAnalyticsEngine()
+    words = ["um,", "ah.", "erm", "you", "know"]
+    tokens = [
+        SpokenWordToken(word=word, start_time=index * 0.5, end_time=(index * 0.5) + 0.3)
+        for index, word in enumerate(words)
+    ]
+
+    results = engine.analyze_tokens(tokens=tokens, session_duration_sec=5.0)
+
+    assert results["total_words"] == 5
+    assert results["filler_count"] == 4
+
+
 def test_session_aggregator_report_generation():
     """Verify end-to-end report synthesis with RAG coaching tips."""
     # Build a mini RAG index for coaching advice

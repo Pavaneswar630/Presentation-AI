@@ -2,33 +2,30 @@
 
 from __future__ import annotations
 
+import operator
 import re
-from dataclasses import dataclass
-from typing import Annotated, Any, Iterable, Optional, TypedDict
+from typing import Annotated, Any, TypedDict
 
 from .ingest import GroundedSlideIngestion
 
 
 class CoachState(TypedDict, total=False):
-    slides_index: GroundedSlideIngestion
+    topic: str
     question: str
     user_answer: str
     retrieved_chunks: list[dict[str, Any]]
     score: float
     feedback: str
+    next_action: str
     follow_up_count: int
-    history: Annotated[list[dict[str, Any]], lambda left, right: left + right]
+    history: Annotated[list[dict[str, Any]], operator.add]
+
+MAX_FOLLOW_UPS = 2
 
 
-def _topic_from_answer(state: CoachState) -> str:
-    return str(state.get("question") or state.get("history", [{}])[0].get("topic") or "presentation")
-
-
-def retrieve_context(state: CoachState) -> dict[str, Any]:
-    index = state["slides_index"]
-    topic = _topic_from_answer(state)
-    answer = str(state.get("user_answer") or "")
-    query = f"{topic} {answer}".strip()
+def retrieve_context(state: CoachState, index: GroundedSlideIngestion) -> dict[str, Any]:
+    topic = str(state.get("topic") or "presentation")
+    query = f"{topic} {state.get('user_answer') or ''}".strip()
     results = index.hybrid_search(query=query, top_k=3)
     chunks = [
         {
@@ -45,12 +42,21 @@ def retrieve_context(state: CoachState) -> dict[str, Any]:
 
 def ask_question(state: CoachState) -> dict[str, Any]:
     chunks = state.get("retrieved_chunks") or []
-    if not chunks:
+    if state.get("follow_up_count", 0):
+        question = f"Follow-up: {state.get('feedback')}"
+    elif not chunks:
         question = "What is the central claim of this slide, and what evidence supports it?"
     else:
         source = chunks[0]
         question = f"From {source.get('section') or 'this section'}, explain the main point and provide the supporting detail."
-    return {"question": question, "follow_up_count": int(state.get("follow_up_count", 0))}
+    return {"question": question}
+
+
+def wait_for_answer(state: CoachState) -> dict[str, Any]:
+    """Pause the graph until the caller resumes it with the user's answer."""
+    from langgraph.types import interrupt
+
+    return {"user_answer": str(interrupt({"question": state.get("question")}))}
 
 
 def score_answer(state: CoachState) -> dict[str, Any]:
@@ -77,64 +83,43 @@ def score_answer(state: CoachState) -> dict[str, Any]:
         "score": score,
         "feedback": feedback,
     }
-    weak = score < 70.0
-    next_follow_up_count = int(state.get("follow_up_count", 0)) + (1 if weak else 0)
+    count = int(state.get("follow_up_count", 0))
+    follow_up = score < 70.0 and count < MAX_FOLLOW_UPS
     return {
         "score": score,
         "feedback": feedback,
         "history": [history_entry],
-        "follow_up_count": next_follow_up_count,
-        "next_action": "follow_up" if weak and next_follow_up_count <= 2 else "advance",
+        "follow_up_count": count + 1 if follow_up else count,
+        "next_action": "follow_up" if follow_up else "advance",
     }
 
 
 def route_next(state: CoachState) -> str:
-    score = float(state.get("score", 0.0))
-    follow_up_count = int(state.get("follow_up_count", 0))
-    if score < 70.0 and follow_up_count < 2:
-        return "follow_up"
-    return "advance"
+    return "follow_up" if state.get("next_action") == "follow_up" else "advance"
 
 
 def build_qa_coach_graph(index: GroundedSlideIngestion):
-    """Build a LangGraph StateGraph, or return a dependency-free compiled fallback."""
-    try:
-        from langgraph.graph import END, StateGraph
-    except ImportError:
-        return GroundedCoachFallback(index)
+    """Build the coach graph. It pauses for each answer and resumes by thread_id."""
+    from langgraph.checkpoint.memory import InMemorySaver
+    from langgraph.graph import END, START, StateGraph
+
+    def retrieve_from_index(state: CoachState) -> dict[str, Any]:
+        return retrieve_context(state, index)
 
     graph = StateGraph(CoachState)
-    graph.add_node("retrieve_context", retrieve_context)
+    graph.add_node("retrieve_context", retrieve_from_index)
     graph.add_node("ask_question", ask_question)
+    graph.add_node("wait_for_answer", wait_for_answer)
+    graph.add_node("retrieve_answer_context", retrieve_from_index)
     graph.add_node("score_answer", score_answer)
-    graph.set_entry_point("retrieve_context")
+    graph.add_edge(START, "retrieve_context")
     graph.add_edge("retrieve_context", "ask_question")
-
-    def start_answer(state: CoachState) -> dict[str, Any]:
-        return state
-
-    graph.add_node("start_answer", start_answer)
-    graph.add_edge("ask_question", "start_answer")
-    graph.add_edge("start_answer", "score_answer")
+    graph.add_edge("ask_question", "wait_for_answer")
+    graph.add_edge("wait_for_answer", "retrieve_answer_context")
+    graph.add_edge("retrieve_answer_context", "score_answer")
     graph.add_conditional_edges(
         "score_answer",
-        route_next,
+        lambda state: state["next_action"],
         {"follow_up": "retrieve_context", "advance": END},
     )
-    return graph.compile()
-
-
-class GroundedCoachFallback:
-    """Functional fallback used only when langgraph is not installed."""
-
-    def __init__(self, index: GroundedSlideIngestion):
-        self.index = index
-
-    def invoke(self, state: dict[str, Any]) -> dict[str, Any]:
-        state = dict(state)
-        state["slides_index"] = self.index
-        state.update(retrieve_context(state))
-        state.update(ask_question(state))
-        state.update(score_answer(state))
-        state["next_action"] = route_next(state)
-        return state
+    return graph.compile(checkpointer=InMemorySaver())

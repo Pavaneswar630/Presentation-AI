@@ -15,6 +15,7 @@ from analytics.speech_analytics import SpokenWordToken
 from analytics.session_aggregator import SessionDataAggregator
 from rag_engine.retriever import CoachingRetriever
 from rag_engine.ingest import GroundedSlideIngestion
+from langgraph.types import Command
 from rag_engine.qa_coach_graph import build_qa_coach_graph
 from rag_engine.question_generator import (
     LLMQuestionGenerator,
@@ -40,8 +41,7 @@ class SessionState:
     spoken_tokens: List[SpokenWordToken] = field(default_factory=list)
     report: Optional[PostSessionReport] = None
     lock: threading.Lock = field(default_factory=threading.Lock)
-    coach_graph: Optional[Any] = None
-    coach_state: Dict[str, Any] = field(default_factory=dict)
+    coach_config: Optional[Dict[str, Any]] = None
 
 
 class SessionManager:
@@ -209,16 +209,17 @@ class SessionManager:
         if not state:
             return None
         with state.lock:
-            coach_state = {
-                "slides_index": self.slide_ingestion,
-                "question": topic or f"What is the central point of {state.title}?",
-                "user_answer": "",
-                "follow_up_count": 0,
-                "history": [],
-            }
-            result = self.coach_graph.invoke(coach_state)
-            state.coach_state = dict(result)
-            state.coach_graph = self.coach_graph
+            config = {"configurable": {"thread_id": f"{session_id}:{uuid.uuid4().hex}"}}
+            result = self.coach_graph.invoke(
+                {
+                    "topic": topic or f"What is the central point of {state.title}?",
+                    "follow_up_count": 0,
+                    "history": [],
+                },
+                config,
+            )
+            state.coach_config = config
+            result.pop("__interrupt__", None)
         return dict(result)
 
     def submit_coach_answer(self, session_id: str, user_answer: str) -> Optional[Dict[str, Any]]:
@@ -226,9 +227,11 @@ class SessionManager:
         if not state:
             return None
         with state.lock:
-            coach_state = dict(state.coach_state)
-            coach_state["slides_index"] = self.slide_ingestion
-            coach_state["user_answer"] = user_answer
-            result = self.coach_graph.invoke(coach_state)
-            state.coach_state = dict(result)
+            config = state.coach_config
+            if not config or not self.coach_graph.get_state(config).next:
+                raise ValueError("No question is waiting. Start the coach again.")
+            result = self.coach_graph.invoke(Command(resume=user_answer), config)
+            result.pop("__interrupt__", None)
+            if result.get("next_action") == "advance":
+                result["question"] = None
         return dict(result)

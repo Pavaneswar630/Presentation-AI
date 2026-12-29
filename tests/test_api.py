@@ -99,6 +99,12 @@ def test_grounded_coach_rest_api(client: TestClient):
     assert start_res.status_code == 201
     session_id = start_res.json()["session_id"]
 
+    no_prompt_res = client.post(
+        f"/api/v1/sessions/{session_id}/coach/answer",
+        json={"user_answer": "an answer before a question"},
+    )
+    assert no_prompt_res.status_code == 409
+
     coach_res = client.post(
         f"/api/v1/sessions/{session_id}/coach/start",
         json={"topic": "How should a presenter establish a grounded stance?"},
@@ -142,3 +148,20 @@ def test_websocket_handshake_and_streaming(client: TestClient):
             "data": b64_img
         }
         ws.send_text(json.dumps(frame_msg))
+
+
+def test_websocket_audio_tokens_are_included_in_report(client: TestClient):
+    """Verify recognized audio words reach the post-session report."""
+    session_id = "sess_audio_ws_test"
+
+    with client.websocket_connect(f"/ws/v1/session/{session_id}") as ws:
+        ack = json.loads(ws.receive_text())
+        assert ack["event"] == "connection_ack"
+        for word in ("spoken", "words", "are", "saved"):
+            ws.send_text(json.dumps({"type": "audio_packet", "word": word}))
+
+    stop_res = client.post(f"/api/v1/sessions/{session_id}/stop")
+    assert stop_res.status_code == 200
+    report_res = client.get(f"/api/v1/sessions/{session_id}/report")
+    assert report_res.status_code == 200
+    assert report_res.json()["summary"]["total_words_spoken"] == 4

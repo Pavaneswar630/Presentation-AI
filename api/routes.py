@@ -227,7 +227,10 @@ async def submit_grounded_coach_answer(
     req: CoachAnswerRequest,
     manager: SessionManager = Depends(get_session_manager),
 ):
-    result = manager.submit_coach_answer(session_id, req.user_answer)
+    try:
+        result = manager.submit_coach_answer(session_id, req.user_answer)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if result is None:
         raise HTTPException(status_code=404, detail="Session not found.")
     return {

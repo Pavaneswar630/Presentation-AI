@@ -24,8 +24,8 @@ class SpeechAnalyticsEngine:
     """Analyzes verbal cadence (WPM) and detects filler words and speech disfluencies."""
 
     COMMON_FILLERS = [
-        "um", "uh", "like", "you know", "basically", "actually",
-        "sort of", "kind of", "i mean", "right", "so yeah"
+        "um", "uh", "er", "erm", "ah", "hmm", "huh", "like", "you know",
+        "basically", "actually", "sort of", "kind of", "i mean", "right", "so yeah"
     ]
 
     def __init__(
